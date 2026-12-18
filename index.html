@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Zion Streams is a polished IPTV player interface for your live TV playlists."
+    />
+    <meta name="theme-color" content="#100d18" />
+    <title>Zion Streams — Live TV, your way</title>
+    <link rel="icon" type="image/svg+xml" href="logo.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="boot-splash" id="boot-splash" role="status" aria-label="Loading Zion Streams">
+      <img src="logo.svg" alt="" />
+      <strong>ZION <span>STREAMS</span></strong>
+      <small>YOUR TV. YOUR WAY.</small>
+      <i aria-hidden="true"></i>
+    </div>
+    <section class="remote-maintenance" id="remote-maintenance" role="alertdialog" aria-modal="true" aria-labelledby="maintenance-title" tabindex="-1" hidden>
+      <img src="logo.svg" alt="" />
+      <span class="eyebrow">ZION STREAMS</span>
+      <h1 id="maintenance-title">Temporarily unavailable</h1>
+      <p id="maintenance-message">Zion Streams is temporarily unavailable. Please try again later.</p>
+      <small id="maintenance-version"></small>
+    </section>
+    <div class="app-shell" id="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#live-view" aria-label="Zion Streams live TV">
+          <img class="brand-mark" src="logo.svg" alt="" />
+          <span class="brand-name">Zion <span>Streams</span></span>
+        </a>
+
+        <div class="sidebar-label">MENU</div>
+        <nav class="main-nav">
+          <button class="nav-link active" data-view="live">
+            <span class="nav-icon live-icon" aria-hidden="true">◉</span> Live TV
+          </button>
+          <button class="nav-link" data-view="sports">
+            <span class="nav-icon" aria-hidden="true">◈</span> Sports
+            <span class="nav-badge">MULTI</span>
+          </button>
+          <button class="nav-link sports-hub-nav" id="open-sports-hub" type="button" aria-label="Open Sports Hub" title="Sports Hub" aria-controls="sports-hub-panel" aria-expanded="false">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v3a5 5 0 0 1-10 0V3Z"/><path d="M7 5H4v2a4 4 0 0 0 4 4M17 5h3v2a4 4 0 0 1-4 4M12 11v5m-4 5h8m-7 0v-3h6v3"/></svg>
+            </span>
+            <span class="sports-hub-nav-label">Sports Hub</span>
+            <span class="nav-badge">LIVE</span>
+          </button>
+          <button class="nav-link" data-view="portal">
+            <span class="nav-icon" aria-hidden="true">⌑</span> Portal login
+          </button>
+          <button class="nav-link" data-view="settings">
+            <span class="nav-icon" aria-hidden="true">⚙</span> Settings
+          </button>
+          <button class="nav-link" data-view="favorites">
+            <span class="nav-icon" aria-hidden="true">♡</span> Favorites
+          </button>
+        </nav>
+
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-label">YOUR PLAYLIST</div>
+        <div class="playlist-card">
+          <span class="playlist-dot"></span>
+          <div class="playlist-info">
+            <strong id="playlist-name">Zion Demo Guide</strong>
+            <span id="playlist-count">12 channels</span>
+          </div>
+          <span class="playlist-status" title="Ready"></span>
+        </div>
+        <button class="sidebar-action" id="import-button">
+          <span aria-hidden="true">＋</span> Add playlist
+        </button>
+        <input id="playlist-file" type="file" accept=".m3u,.m3u8,.txt" hidden />
+
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-footer">
+          <button class="nav-link" id="clear-cache">
+            <span class="nav-icon" aria-hidden="true">⟳</span> Clear cache
+          </button>
+          <div class="profile">
+            <span class="avatar">Z</span>
+            <span class="profile-copy"><strong>Zion Streams</strong><span>Premium experience</span></span>
+            <span class="profile-menu" aria-hidden="true">···</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb"><span>ZION STREAMS</span><span class="breadcrumb-separator">/</span><strong id="page-title">Live TV</strong></div>
+          <div class="topbar-actions">
+            <button class="upgrade-button" id="add-playlist-top"><span aria-hidden="true">＋</span> Add playlist</button>
+          </div>
+        </header>
+
+        <div class="sports-hub-scrim" id="sports-hub-scrim" hidden></div>
+        <aside class="sports-hub-panel" id="sports-hub-panel" role="dialog" aria-modal="true" aria-labelledby="sports-hub-title" aria-hidden="true" hidden>
+          <header class="sports-hub-header">
+            <div class="sports-hub-brand">
+              <span class="sports-hub-emblem" aria-hidden="true">Z</span>
+              <span><small>REAL-TIME SCORES</small><strong id="sports-hub-title">Sports Hub</strong></span>
+            </div>
+            <button class="sports-hub-close" id="close-sports-hub" type="button" aria-label="Close Sports Hub">×</button>
+          </header>
+          <div class="sports-hub-subhead">
+            <div><span class="eyebrow"><span class="eyebrow-dot"></span> TODAY &amp; UPCOMING</span><p>Live scores and matchups, matched to your channels.</p></div>
+            <button class="sports-hub-refresh" id="refresh-sports-hub" type="button" aria-label="Refresh sports scores">↻</button>
+          </div>
+          <div class="sports-hub-status" id="sports-hub-status" role="status" aria-live="polite">Scores load when you open Sports Hub.</div>
+          <div class="sports-league-tabs" role="tablist" aria-label="Sports leagues">
+            <button type="button" class="sports-league-tab selected" role="tab" aria-selected="true" data-sports-league="nfl">NFL</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="nba">NBA</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="mlb">MLB</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="nhl">NHL</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="ufc">UFC</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="boxing">BOXING</button>
+          </div>
+          <div class="sports-hub-events" id="sports-hub-events" role="tabpanel" aria-live="polite" tabindex="0"></div>
+          <footer class="sports-hub-footer">
+            ESPN scoreboard data is for schedules and scores only. Streams come only from your playlist; channel and regional availability vary.
+          </footer>
+        </aside>
+
+        <section class="live-page" id="live-view">
+          <div class="live-player-layout" id="live-player-layout">
+            <section class="live-stage" id="live-stage" aria-label="Live video player">
+              <video id="main-video" class="live-video is-active" playsinline preload="auto"></video>
+              <video id="standby-video" class="live-video is-staging" playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
+              <div class="stage-vignette" aria-hidden="true"></div>
+              <div class="stage-topline">
+                <div class="now-playing">
+                  <span class="live-indicator"><i></i> <span id="playback-type-label">LIVE</span></span>
+                  <div class="current-channel-brand">
+                    <span class="current-logo-fallback" id="live-channel-fallback">Z</span>
+                    <img id="live-channel-logo" alt="" hidden />
+                  </div>
+                  <div class="current-channel-copy">
+                    <span id="live-channel-number">ZION STREAMS</span>
+                    <strong id="live-channel-name">Choose a channel</strong>
+                  </div>
+                </div>
+                <div class="stage-actions">
+                  <span class="radio-mode-pill" id="radio-mode-pill" hidden>RADIO MODE</span>
+                  <button class="glass-button" id="toggle-player-info" type="button" aria-pressed="true" aria-label="Hide program information">ⓘ Info</button>
+                  <button class="glass-button" id="toggle-guide" type="button" aria-expanded="true" aria-controls="epg-panel"><span aria-hidden="true">☷</span> TV Guide</button>
+                </div>
+              </div>
+              <div class="mini-pip-toolbar" id="mini-pip-toolbar" hidden>
+                <span class="mini-pip-drag-handle" id="mini-pip-drag-handle" aria-label="Drag to move the mini player" title="Drag to move">⠿ <strong id="mini-pip-channel-title">Zion Streams</strong></span>
+                <button type="button" id="mini-pip-restore" aria-label="Restore full player" title="Restore full player">↗</button>
+                <button type="button" id="mini-pip-close" aria-label="Close mini player" title="Close mini player">×</button>
+              </div>
+              <section class="player-program-overlay" id="player-program-overlay" aria-label="Now and next program" aria-live="polite" hidden>
+                <div class="player-overlay-heading">
+                  <span id="player-overlay-number">LIVE TV</span>
+                  <strong id="player-overlay-channel">Choose a channel</strong>
+                </div>
+                <div class="player-overlay-program">
+                  <span>NOW PLAYING</span>
+                  <strong id="player-overlay-program">Schedule unavailable</strong>
+                  <small id="player-overlay-description"></small>
+                  <progress id="player-overlay-progress" max="100" value="0" aria-label="Program progress" hidden></progress>
+                </div>
+                <div class="player-overlay-next"><span>UP NEXT</span><strong id="player-overlay-next">Schedule unavailable</strong></div>
+              </section>
+              <div class="stage-empty" id="stage-empty">
+                <img src="logo.svg" alt="" />
+                <strong>Your screen is ready</strong>
+                <span>Select a channel from the guide to start watching.</span>
+              </div>
+              <p class="stream-status" id="live-player-status" role="status" aria-live="polite"></p>
+              <div class="transport-bar" aria-label="Player controls">
+                <div class="transport-channel-actions">
+                  <button class="transport-button" id="previous-channel" type="button" aria-label="Previous channel">⌃</button>
+                  <button class="transport-button play-button" id="toggle-play" type="button" aria-label="Play">▶</button>
+                  <button class="transport-button" id="next-channel" type="button" aria-label="Next channel">⌄</button>
+                </div>
+                <div class="transport-progress">
+                  <div class="transport-track-row">
+                    <span id="playback-time">LIVE</span>
+                    <input id="playback-seek" type="range" min="0" max="1000" value="0" aria-label="Seek video" disabled />
+                    <span id="playback-duration">--:--</span>
+                  </div>
+                  <div class="transport-status" id="transport-channel-title">Zion Streams · Live TV</div>
+                </div>
+                <div class="transport-tools">
+                  <button class="transport-button" id="mute-button" type="button" aria-label="Mute">◖</button>
+                  <button class="transport-button pip-button" id="pip-button" type="button" aria-label="Picture in picture" aria-pressed="false">▣<span>PiP</span></button>
+                  <button class="transport-button" id="player-fullscreen" type="button" aria-label="Enter full screen">⛶</button>
+                </div>
+              </div>
+            </section>
+
+            <aside class="epg-panel" id="epg-panel" aria-label="TV guide">
+              <div class="epg-header">
+                <div>
+                  <span class="eyebrow"><span class="eyebrow-dot"></span> ZION GUIDE</span>
+                  <h2 id="channel-heading">Live channels</h2>
+                </div>
+                <button class="epg-collapse" id="collapse-guide" type="button" aria-label="Collapse TV guide">×</button>
+              </div>
+              <label class="guide-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="search-input" type="search" placeholder="Search channels" aria-label="Search channels" />
+                <kbd>/</kbd>
+              </label>
+              <label class="playlist-view-switcher" for="playlist-view-select">
+                <span>PLAYLIST VIEW</span>
+                <select id="playlist-view-select" aria-label="Choose a playlist view">
+                  <option value="demo">Demo guide</option>
+                </select>
+              </label>
+              <div class="content-mode-switch" role="group" aria-label="Choose TV or movies">
+                <button type="button" data-content-mode="live" aria-pressed="true">Live TV</button>
+                <button type="button" data-content-mode="movie" aria-pressed="false">Movies</button>
+              </div>
+              <section class="program-guide" id="program-guide" aria-label="Program guide">
+                <div class="program-guide-heading"><span>TONIGHT · ON NOW &amp; NEXT</span><span id="guide-date"></span></div>
+                <div class="program-timeline">
+                  <article class="program-card is-current">
+                    <span><i></i> ON NOW</span>
+                    <strong id="current-program">Select a channel</strong>
+                    <small id="current-program-channel">Choose a channel</small>
+                    <small class="program-description" id="current-program-description"></small>
+                    <progress id="current-program-progress" max="100" value="0" aria-label="Current programme progress" hidden></progress>
+                  </article>
+                  <article class="program-card">
+                    <span>UP NEXT</span>
+                    <strong id="next-program">Schedule unavailable</strong>
+                    <small class="program-description" id="next-program-description">Guide data was not included with this playlist</small>
+                  </article>
+                </div>
+              </section>
+              <div class="adult-lock-notice" id="adult-lock-notice" hidden>
+                <div>
+                  <strong id="adult-lock-title">Protected channels</strong>
+                  <small id="adult-lock-description">Enter your PIN to unlock selected categories.</small>
+                </div>
+                <div class="adult-unlock-controls" id="adult-unlock-controls">
+                  <input id="adult-pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Parental PIN" />
+                  <button class="secondary-button" id="adult-unlock" type="button">Unlock</button>
+                </div>
+                <button class="secondary-button" id="adult-lock-now" type="button" hidden>Lock categories</button>
+                <span class="adult-lock-message" id="adult-lock-message" role="status"></span>
+                <button class="text-button adult-settings-link" id="open-parental-settings" type="button">Parental settings</button>
+              </div>
+              <div class="epg-list-heading"><span>CHANNELS</span><span id="guide-channel-count">0</span></div>
+              <div class="epg-channel-list" id="epg-channel-list" aria-live="polite"></div>
+              <div class="epg-empty" id="empty-state" hidden>
+                <strong>No channels found</strong><span>Try another search or add a playlist.</span>
+              </div>
+            </aside>
+            <button class="guide-reopen" id="show-guide" type="button" aria-label="Open TV guide" hidden>☷ <span>Guide</span></button>
+          </div>
+        </section>
+
+        <section class="page-section portal-view" id="portal-view" hidden>
+          <div class="welcome-row">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-dot"></span> YOUR TV, CONNECTED</div>
+              <h1>Portal <span>login.</span></h1>
+              <p class="welcome-subtitle">Connect Xtream Codes, Stalker / MAG, or an M3U playlist.</p>
+            </div>
+          </div>
+          <div class="portal-card">
+            <section class="playlist-manager" aria-labelledby="playlist-manager-title">
+              <div class="playlist-manager-heading">
+                <div><h2 id="playlist-manager-title">Playlist &amp; portal manager</h2><p id="playlist-manager-count">No saved playlists yet</p></div>
+                <button class="primary-button" id="combine-enabled-playlists" type="button">Combine enabled</button>
+              </div>
+              <div class="playlist-manager-actions">
+                <label><input id="select-all-playlists" type="checkbox" /> Select all</label>
+                <button class="secondary-button" id="delete-selected-playlists" type="button" disabled>Delete selected</button>
+              </div>
+              <div class="playlist-manager-list" id="playlist-manager-list"></div>
+              <p class="playlist-manager-status" id="playlist-manager-status" role="status"></p>
+            </section>
+            <div class="saved-profiles" id="saved-profiles" hidden>
+              <label for="saved-profile-select">Saved sign-ins</label>
+              <select id="saved-profile-select" aria-label="Select a saved sign-in"></select>
+              <button class="secondary-button" id="connect-saved-profile" type="button">Connect</button>
+              <button class="secondary-button" id="forget-saved-profile" type="button">Forget</button>
+            </div>
+            <div class="portal-mode-tabs" role="tablist" aria-label="Portal type">
+              <button class="portal-mode-tab selected" id="xtream-tab" type="button" role="tab" aria-selected="true" data-portal-mode="xtream">Xtream Codes</button>
+              <button class="portal-mode-tab" id="stalker-tab" type="button" role="tab" aria-selected="false" data-portal-mode="stalker">Stalker / MAG</button>
+              <button class="portal-mode-tab" id="m3u-tab" type="button" role="tab" aria-selected="false" data-portal-mode="m3u">M3U URL</button>
+            </div>
+            <div class="portal-card-heading">
+              <span class="portal-card-icon">Z</span>
+              <div><h2 id="portal-heading">Connect with Xtream Codes</h2><p id="portal-subheading">Enter the server details provided by your IPTV service.</p></div>
+            </div>
+            <form id="portal-form" class="portal-form" autocomplete="off">
+              <label class="portal-field portal-field-wide" for="portal-profile-name">Playlist name <span class="optional-label">optional</span>
+                <input id="portal-profile-name" name="label" type="text" maxlength="80" placeholder="e.g. Family TV" autocomplete="off" />
+              </label>
+              <label class="portal-field portal-field-wide" for="portal-server">Portal server URL
+                <input id="portal-server" name="server" type="url" inputmode="url" placeholder="https://provider.example:8080" autocomplete="url" required />
+              </label>
+              <label class="portal-field" for="portal-username">Username
+                <input id="portal-username" name="username" type="text" autocomplete="off" required />
+              </label>
+              <label class="portal-field" for="portal-password">Password
+                <input id="portal-password" name="password" type="password" autocomplete="off" required />
+              </label>
+              <label class="portal-field portal-field-wide" for="portal-epg-url">Playlist XMLTV EPG URL <span class="optional-label">optional</span>
+                <input id="portal-epg-url" name="epgUrl" type="url" inputmode="url" placeholder="https://provider.example/guide.xml" autocomplete="off" />
+              </label>
+              <div class="portal-user-agent portal-field-wide">
+                <label class="portal-field" for="portal-user-agent">Optional custom User-Agent
+                  <input id="portal-user-agent" name="userAgent" type="text" maxlength="512" placeholder="Use the browser default" autocomplete="off" />
+                </label>
+                <div class="user-agent-presets" data-user-agent-presets="portal"><button type="button" data-user-agent-preset="default">Default</button><button type="button" data-user-agent-preset="wink">Wink 1.31.1</button><button type="button" data-user-agent-preset="vlc">VLC</button><button type="button" data-user-agent-preset="tvmate">TVMate</button><button type="button" data-user-agent-preset="mag250">MAG 250</button></div>
+                <small class="user-agent-note">Browsers block overriding the actual User-Agent for web requests and native video. This value is sent as X-User-Agent where supported; provider CORS rules still apply.</small>
+              </div>
+              <button class="primary-button portal-submit" id="portal-submit" type="submit">Connect portal <span aria-hidden="true">→</span></button>
+              <label class="remember-login"><input type="checkbox" name="remember" checked /> Remember this login on this device</label>
+              <p class="portal-message" id="portal-message" role="status" aria-live="polite"></p>
+            </form>
+            <form id="stalker-form" class="portal-form" autocomplete="off" hidden>
+              <label class="portal-field portal-field-wide" for="stalker-profile-name">Playlist name <span class="optional-label">optional</span>
+                <input id="stalker-profile-name" name="label" type="text" maxlength="80" placeholder="e.g. Living room" autocomplete="off" />
+              </label>
+              <label class="portal-field portal-field-wide" for="stalker-server">Stalker / MAG portal URL
+                <input id="stalker-server" name="server" type="url" inputmode="url" placeholder="https://provider.example/portal.php" autocomplete="off" required />
+              </label>
+              <label class="portal-field portal-field-wide" for="stalker-mac">Device MAC address
+                <input id="stalker-mac" name="mac" type="text" inputmode="text" placeholder="00:1A:79:00:00:00" autocomplete="off" pattern="([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}" title="Enter a MAC address in the format 00:1A:79:00:00:00" required />
+              </label>
+              <label class="portal-field portal-field-wide" for="stalker-epg-url">Playlist XMLTV EPG URL <span class="optional-label">optional</span>
+                <input id="stalker-epg-url" name="epgUrl" type="url" inputmode="url" placeholder="https://provider.example/guide.xml" autocomplete="off" />
+              </label>
+              <div class="portal-user-agent portal-field-wide">
+                <label class="portal-field" for="stalker-user-agent">Optional custom User-Agent
+                  <input id="stalker-user-agent" name="userAgent" type="text" maxlength="512" placeholder="Use the browser default" autocomplete="off" />
+                </label>
+                <div class="user-agent-presets" data-user-agent-presets="stalker"><button type="button" data-user-agent-preset="default">Default</button><button type="button" data-user-agent-preset="wink">Wink 1.31.1</button><button type="button" data-user-agent-preset="vlc">VLC</button><button type="button" data-user-agent-preset="tvmate">TVMate</button><button type="button" data-user-agent-preset="mag250">MAG 250</button></div>
+                <small class="user-agent-note">Browsers block overriding the actual User-Agent for web requests and native video. This value is sent as X-User-Agent where supported; provider CORS rules still apply.</small>
+              </div>
+              <button class="primary-button portal-submit" id="stalker-submit" type="submit">Connect portal <span aria-hidden="true">→</span></button>
+              <label class="remember-login"><input type="checkbox" name="remember" checked /> Remember this login on this device</label>
+              <p class="portal-message" id="stalker-message" role="status" aria-live="polite"></p>
+            </form>
+            <form id="m3u-form" class="portal-form" autocomplete="off" hidden>
+              <label class="portal-field portal-field-wide" for="m3u-profile-name">Playlist name <span class="optional-label">optional</span>
+                <input id="m3u-profile-name" name="label" type="text" maxlength="80" placeholder="e.g. Sports package" autocomplete="off" />
+              </label>
+              <label class="portal-field portal-field-wide" for="m3u-url">M3U / M3U8 playlist URL
+                <input id="m3u-url" name="url" type="url" inputmode="url" placeholder="https://provider.example/playlist.m3u8" autocomplete="off" required />
+              </label>
+              <label class="portal-field portal-field-wide" for="m3u-epg-url">Playlist XMLTV EPG URL <span class="optional-label">optional</span>
+                <input id="m3u-epg-url" name="epgUrl" type="url" inputmode="url" placeholder="https://provider.example/guide.xml" autocomplete="off" />
+              </label>
+              <div class="portal-user-agent portal-field-wide">
+                <label class="portal-field" for="m3u-user-agent">Optional custom User-Agent
+                  <input id="m3u-user-agent" name="userAgent" type="text" maxlength="512" placeholder="Use the browser default" autocomplete="off" />
+                </label>
+                <div class="user-agent-presets" data-user-agent-presets="m3u"><button type="button" data-user-agent-preset="default">Default</button><button type="button" data-user-agent-preset="wink">Wink 1.31.1</button><button type="button" data-user-agent-preset="vlc">VLC</button><button type="button" data-user-agent-preset="tvmate">TVMate</button><button type="button" data-user-agent-preset="mag250">MAG 250</button></div>
+                <small class="user-agent-note">Browsers block overriding the actual User-Agent for web requests and native video. This value is sent as X-User-Agent where supported; provider CORS rules still apply.</small>
+              </div>
+              <button class="primary-button portal-submit" id="m3u-submit" type="submit">Load playlist <span aria-hidden="true">→</span></button>
+              <label class="remember-login"><input type="checkbox" name="remember" checked /> Remember this playlist URL on this device</label>
+              <p class="portal-message" id="m3u-message" role="status" aria-live="polite"></p>
+            </form>
+            <div class="portal-connected" id="portal-connected" hidden>
+              <span class="connection-indicator"></span>
+              <div><strong id="connected-title">Portal connected</strong><span id="portal-connected-address"></span></div>
+              <button class="secondary-button" id="portal-disconnect" type="button">Disconnect</button>
+            </div>
+            <div class="portal-security"><span aria-hidden="true">◇</span><p>Remembered sign-ins are stored in this browser's local storage and are not encrypted. Use this only on a trusted device. Uncheck “Remember” for session-only access. Stalker/MAG requires a same-origin portal or trusted proxy; this app does not bypass browser CORS restrictions.</p></div>
+          </div>
+          <footer class="page-footer"><span>ZION <b>STREAMS</b></span><span>Your provider. Your playlist. Your choice.</span></footer>
+        </section>
+
+        <section class="page-section settings-view" id="settings-view" hidden>
+          <div class="settings-heading">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-dot"></span> PERSONALIZE ZION</div>
+              <h1>Settings <span>&amp; controls.</span></h1>
+              <p class="welcome-subtitle">Make your screen, guide, and playback feel like yours.</p>
+            </div>
+            <div class="settings-save-state"><span></span> Saved on this device</div>
+          </div>
+          <div class="settings-card">
+            <div class="settings-tabs" role="tablist" aria-label="Settings categories">
+              <button class="settings-tab selected" type="button" role="tab" aria-selected="true" aria-controls="settings-appearance" data-settings-tab="appearance">Appearance</button>
+              <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-playback" data-settings-tab="playback">Playback</button>
+              <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-guide" data-settings-tab="guide">Guide &amp; sources</button>
+              <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-parental" data-settings-tab="parental">Parental controls</button>
+            </div>
+
+            <section class="settings-panel" id="settings-appearance" role="tabpanel" data-settings-panel="appearance">
+              <div class="settings-panel-heading"><span class="settings-panel-icon">✦</span><div><h2>Make it yours</h2><p>Color, type, and guide clarity across Zion Streams.</p></div></div>
+              <div class="settings-grid">
+                <label class="setting-control">
+                  <span class="setting-label">Accent color <small>Personalize buttons and focus highlights</small></span>
+                  <span class="color-picker-control"><input id="setting-accent-color" type="color" aria-label="Accent color" /><span id="accent-color-value">Violet</span></span>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Guide transparency <small>See more of the picture behind the guide</small></span>
+                  <span class="setting-range"><input id="setting-guide-opacity" type="range" min="45" max="95" step="1" /><output id="setting-guide-opacity-value">86%</output></span>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Text size <small>Scale guide and interface labels</small></span>
+                  <span class="setting-range"><input id="setting-text-scale" type="range" min="80" max="125" step="5" /><output id="setting-text-scale-value">100%</output></span>
+                </label>
+                <label class="setting-toggle">
+                  <span><strong>Channel logos</strong><small>Show provider artwork in the guide and player</small></span>
+                  <input id="setting-show-logos" type="checkbox" />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settings-playback" role="tabpanel" data-settings-panel="playback" hidden>
+              <div class="settings-panel-heading"><span class="settings-panel-icon">▶</span><div><h2>Playback preferences</h2><p>Choose how streams start, buffer, and fit your screen.</p></div></div>
+              <div class="settings-grid">
+                <label class="setting-toggle">
+                  <span><strong>Auto-play last channel</strong><small>Resume your last channel after a saved provider reconnects</small></span>
+                  <input id="setting-autoplay-last" type="checkbox" />
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Stream buffer <small>More buffer can reduce pauses but uses more memory</small></span>
+                  <select id="setting-buffer-mode">
+                    <option value="low">Fast start · lower buffer</option>
+                    <option value="balanced">Balanced · recommended</option>
+                    <option value="stable">Stable · larger buffer</option>
+                  </select>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Stream format <small>Auto-detect, HLS playlists, or direct MPEG-TS URLs</small></span>
+                  <select id="setting-stream-format">
+                    <option value="auto">Auto · recommended</option>
+                    <option value="hls">HLS playlist</option>
+                    <option value="mpegts">Direct MPEG-TS</option>
+                  </select>
+                </label>
+                <label class="setting-toggle">
+                  <span><strong>Program information overlay</strong><small>Keep current and next program details over the video</small></span>
+                  <input id="setting-show-program-overlay" type="checkbox" />
+                </label>
+                <label class="setting-toggle">
+                  <span><strong>Radio mode</strong><small>Keep audio playing with a quiet, minimal screen</small></span>
+                  <input id="setting-radio-mode" type="checkbox" />
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Picture fit</span>
+                  <select id="setting-video-fit">
+                    <option value="contain">Fit entire picture</option>
+                    <option value="cover">Fill screen · crop edges</option>
+                    <option value="fill">Stretch to screen</option>
+                  </select>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Picture zoom <small>Enlarge the picture without changing its fit mode</small></span>
+                  <span class="setting-range"><input id="setting-video-zoom" type="range" min="100" max="150" step="5" /><output id="setting-video-zoom-value">100%</output></span>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settings-guide" role="tabpanel" data-settings-panel="guide" hidden>
+              <div class="settings-panel-heading"><span class="settings-panel-icon">☷</span><div><h2>Guide &amp; sources</h2><p>Refresh your playlist and connect an XMLTV guide.</p></div></div>
+              <div class="settings-source-card">
+                <div><span class="settings-source-label">CURRENT SOURCE</span><strong id="settings-source-info">Local playlist or demo guide</strong></div>
+                <button class="secondary-button" id="refresh-playlist" type="button">↻ Refresh playlist</button>
+              </div>
+              <div class="settings-grid">
+                <label class="setting-control">
+                  <span class="setting-label">Playlist refresh interval <small>Automatic refresh uses the active saved URL/provider</small></span>
+                  <select id="setting-playlist-refresh">
+                    <option value="0">Manual only</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                  </select>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">Additional XMLTV EPG URLs <small>Optional; enter one feed URL per line. Hosts must allow browser CORS.</small></span>
+                  <textarea id="setting-epg-url" rows="3" placeholder="https://provider.example/extra-guide.xml"></textarea>
+                </label>
+                <label class="setting-control">
+                  <span class="setting-label">EPG refresh interval <small>Download schedule data automatically</small></span>
+                  <select id="setting-epg-refresh">
+                    <option value="0">Manual only</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                    <option value="120">Every 2 hours</option>
+                  </select>
+                </label>
+                <div class="setting-control setting-agent-control">
+                  <label class="setting-label" for="setting-user-agent">Default custom User-Agent <small>Used when a saved source has no profile-specific value</small></label>
+                  <input id="setting-user-agent" type="text" maxlength="512" placeholder="Use the browser default" autocomplete="off" />
+                  <div class="user-agent-presets" data-user-agent-presets="settings"><button type="button" data-user-agent-preset="default">Default</button><button type="button" data-user-agent-preset="wink">Wink 1.31.1</button><button type="button" data-user-agent-preset="vlc">VLC</button><button type="button" data-user-agent-preset="tvmate">TVMate</button><button type="button" data-user-agent-preset="mag250">MAG 250</button></div>
+                  <small class="user-agent-note">A web app cannot override the browser’s actual User-Agent or native-video requests. X-User-Agent is sent only where supported.</small>
+                </div>
+                <div class="setting-control setting-actions">
+                  <span class="setting-label">Guide actions <small id="epg-refresh-status">Schedule data is optional</small></span>
+                  <button class="secondary-button" id="refresh-epg" type="button">↻ Refresh EPG now</button>
+                </div>
+              </div>
+              <div class="remote-control-status">
+                <span>APP VERSION <strong id="app-version">1.0.0</strong></span>
+                <small id="remote-config-status" role="status">Checking remote configuration…</small>
+              </div>
+              <div class="settings-source-footer">
+                <span>Need another account or portal?</span>
+                <button class="text-button" id="settings-open-portal" type="button">Open portal login →</button>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settings-parental" role="tabpanel" data-settings-panel="parental" hidden>
+              <div class="settings-panel-heading"><span class="settings-panel-icon">⌑</span><div><h2>Parental controls</h2><p>Lock selected channel groups behind a device-only PIN.</p></div></div>
+              <form class="pin-form" id="pin-form">
+                <label class="setting-control"><span class="setting-label">Current PIN <small>Required to change or remove an existing PIN</small></span><input id="current-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" pattern="[0-9]{4,8}" /></label>
+                <label class="setting-control"><span class="setting-label">New PIN <small>Use 4–8 digits</small></span><input id="new-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{4,8}" /></label>
+                <label class="setting-control"><span class="setting-label">Confirm new PIN</span><input id="confirm-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{4,8}" /></label>
+                <div class="pin-actions"><button class="primary-button" type="submit">Set / update PIN</button><button class="secondary-button" id="remove-pin" type="button">Remove PIN</button></div>
+                <p class="pin-status" id="pin-status" role="status"></p>
+              </form>
+              <div class="adult-category-settings">
+                <div class="setting-label">Lock these channel groups <small>Set a PIN first. Selected groups stay hidden until unlocked.</small></div>
+                <div class="adult-category-list" id="adult-category-list"></div>
+              </div>
+              <p class="settings-security-note">This is a convenience lock for this browser, not a secure account system. The salted PIN verifier and preferences are stored locally; anyone with device/browser access can clear them.</p>
+            </section>
+          </div>
+        </section>
+
+        <section class="page-section" id="sports-view" hidden>
+          <div class="welcome-row sports-welcome">
+            <div><div class="eyebrow"><span class="eyebrow-dot"></span> GAME DAY, YOUR WAY</div><h1>Sports <span>central.</span></h1><p class="welcome-subtitle">More angles. More action. One screen.</p></div>
+            <div class="multi-indicator"><span class="multi-indicator-icon">▦</span><span><strong id="screen-count">2 screens</strong><small>Multi-view ready</small></span></div>
+          </div>
+          <div class="sports-toolbar">
+            <div><span class="live-pill"><i></i> YOUR SPORTS GUIDE</span><span class="sports-helper">Choose a layout, then assign a channel to each screen.</span></div>
+            <div class="sports-toolbar-actions">
+              <div class="layout-options" role="group" aria-label="Sports screen layout">
+                <button class="layout-button" data-layout="1" type="button" aria-pressed="false">1 screen</button>
+                <button class="layout-button selected" data-layout="2" type="button" aria-pressed="true">2 screens</button>
+                <button class="layout-button" data-layout="3" type="button" aria-pressed="false">3 screens</button>
+                <button class="layout-button" data-layout="4" type="button" aria-pressed="false">4 screens</button>
+              </div>
+              <button class="secondary-button fullscreen-button" id="fullscreen-button" type="button"><span aria-hidden="true">⛶</span> Full screen</button>
+              <button class="primary-button compact-button" id="sports-import" type="button"><span aria-hidden="true">＋</span> Add playlist</button>
+            </div>
+          </div>
+          <div class="multiview-grid" id="multiview-grid" data-layout="2">
+            <section class="sport-tile featured-tile"><span class="tile-visual visual-football"><span class="tile-ball">●</span><span class="tile-lines"></span></span><video class="sports-video" playsinline controls hidden></video><span class="tile-overlay"></span><span class="tile-tag">SCREEN 01</span><select class="sports-channel-select" aria-label="Choose a channel for screen 1"><option value="">Choose a sports channel</option></select><span class="tile-info"><strong>Football</strong><small>Choose a channel to watch</small></span></section>
+            <section class="sport-tile"><span class="tile-visual visual-basketball"><span class="basketball">◉</span></span><video class="sports-video" playsinline controls hidden></video><span class="tile-overlay"></span><span class="tile-tag">SCREEN 02</span><select class="sports-channel-select" aria-label="Choose a channel for screen 2"><option value="">Choose a sports channel</option></select><span class="tile-info"><strong>Basketball</strong><small>Choose a channel to watch</small></span></section>
+            <section class="sport-tile"><span class="tile-visual visual-soccer"><span class="soccer-ball">⬡</span></span><video class="sports-video" playsinline controls hidden></video><span class="tile-overlay"></span><span class="tile-tag">SCREEN 03</span><select class="sports-channel-select" aria-label="Choose a channel for screen 3"><option value="">Choose a sports channel</option></select><span class="tile-info"><strong>Soccer</strong><small>Choose a channel to watch</small></span></section>
+            <section class="sport-tile"><span class="tile-visual visual-racing"><span class="race-stripe">Z</span></span><video class="sports-video" playsinline controls hidden></video><span class="tile-overlay"></span><span class="tile-tag">SCREEN 04</span><select class="sports-channel-select" aria-label="Choose a channel for screen 4"><option value="">Choose a sports channel</option></select><span class="tile-info"><strong>Motorsports</strong><small>Choose a channel to watch</small></span></section>
+            <button class="fullscreen-exit" id="fullscreen-exit" type="button">× Exit full screen</button>
+          </div>
+          <div class="sports-note"><span class="note-icon">✦</span><span><strong>Your game. Your layout.</strong> Add a playlist to fill your multiview with live sports channels.</span></div>
+          <footer class="page-footer"><span>ZION <b>STREAMS</b></span><span>Made for the way you watch.</span></footer>
+        </section>
+      </main>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>

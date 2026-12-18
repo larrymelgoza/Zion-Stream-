@@ -1,0 +1,12 @@
+{
+  "appEnabled": true,
+  "maintenanceMode": false,
+  "message": "",
+  "features": {
+    "sports": true,
+    "portals": true,
+    "movies": true,
+    "favorites": true,
+    "pip": true
+  }
+}
