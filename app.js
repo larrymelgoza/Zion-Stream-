@@ -1871,7 +1871,7 @@ function setView(view) {
   settingsView.hidden = !isSettings;
   pageTitle.textContent = isPortal ? "Portal login" : isSettings ? "Settings"
     : view === "favorites" ? "Favorites"
-      : isSports ? "Sports"
+      : isSports ? "Multi-screen"
         : state.contentMode === "movie" ? "Movies" : "Live TV";
   if ((isSports || isPortal) && !state.inlinePipOpen) mainVideo.pause();
   if (isSettings) {
@@ -3500,16 +3500,25 @@ document.querySelector("#clear-cache").addEventListener("click", () => {
   }
 });
 function updateSportsChannels() {
-  const sportsChannels = state.channels.filter((channel) => !isChannelProtected(channel)
+  const liveChannels = state.channels.filter((channel) => !isChannelProtected(channel)
     && (channel.mediaType || "live") === "live"
-    && channel.url
-    && /sport|football|basketball|soccer|racing|motorsport/i.test(channel.category));
+    && channel.url);
   document.querySelectorAll(".sports-channel-select").forEach((select) => {
     const currentValue = select.value;
     const tile = select.closest(".sport-tile");
-    select.replaceChildren(new Option("Choose a sports channel", ""));
-    sportsChannels.forEach((channel) => select.add(new Option(channel.name, channel.id)));
-    if (sportsChannels.some((channel) => channel.id === currentValue)) select.value = currentValue;
+    select.replaceChildren(new Option("Choose a live TV channel", ""));
+    const groups = new Map();
+    liveChannels.forEach((channel) => {
+      const category = channel.category || "Other";
+      if (!groups.has(category)) {
+        const group = document.createElement("optgroup");
+        group.label = category;
+        groups.set(category, group);
+        select.append(group);
+      }
+      groups.get(category).append(new Option(channel.name, channel.id));
+    });
+    if (liveChannels.some((channel) => channel.id === currentValue)) select.value = currentValue;
     else if (currentValue) {
       stopStream(tile.querySelector(".sports-video"));
       tile.querySelector(".sports-video").hidden = true;
