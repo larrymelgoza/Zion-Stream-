@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zion Streams</string>
+    <string name="title_activity_main">Zion Streams</string>
+    <string name="package_name">com.zionstreams.app</string>
+    <string name="custom_url_scheme">com.zionstreams.app</string>
+</resources>

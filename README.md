@@ -8,6 +8,12 @@ The Live TV screen opens directly into a full-window player with a translucent, 
 
 From the project directory, run `python3 -m http.server 8000` and open `http://localhost:8000` in a modern browser. No build step or dependencies are required.
 
+## Build for Android
+
+The Android app is wrapped with Capacitor. With Node.js 22+ and the Android SDK installed, run `npm ci`, then `npm run android:sync`, then `cd android && ./gradlew assembleDebug`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+GitHub Actions builds this APK on pushes and pull requests targeting `main`, or when manually dispatched. Download the `zion-streams-debug-apk` artifact from the completed workflow run.
+
 ## Use it
 
 - Choose **Add playlist** to import an `.m3u` or `.m3u8` file stored on your device. Local playlists are saved in browser storage when quota allows; large files may exceed the browser's storage limit.
@@ -36,7 +42,7 @@ From the project directory, run `python3 -m http.server 8000` and open `http://l
 
 The included Zion Demo Guide is illustrative content, not a live TV service. Channel logos are taken from playlist/provider metadata when supplied; there is no universal logo directory, so missing or invalid logos use a fallback. XMLTV matching is best-effort and depends on usable feed data, correct channel IDs/names, and provider CORS access. XMLTV downloads are limited to 50 MB and time out after 60 seconds; remote M3U downloads are limited to 10 MB, time out after 15 seconds, and do not follow redirects. Xtream catch-up/timeshift and stream recording are not implemented; archive URLs and recording permissions differ by provider, and users must have authorization to record any content. ESPN scoreboard requests go directly from the browser to ESPN's public, undocumented endpoints; availability, accuracy, CORS behavior, and usage terms can change, and the feed has no service guarantee. Review ESPN's terms before publishing. Scores and broadcaster names do not grant viewing rights; channel matching is best-effort, and the app only tunes streams already present in the user's playlist. Remembered Xtream credentials, Stalker MAC addresses, M3U URLs, and imported playlist contents are stored unencrypted in this browser's local storage; use this only on a trusted device, or uncheck **Remember this login** for session-only access. Browser storage limits vary, so imported playlists may fail to persist if storage is full. Credentials are sent directly to the selected provider and are not sent to a Zion server. Stalker/MAG requires the portal to share this app's origin; cross-origin portals need a trusted server-side proxy. Multiple Stalker profiles can be loaded, but same-origin portals share one browser MAC cookie, so simultaneous playback using different MACs may not work. HLS playback uses HLS.js from jsDelivr when available, with native-browser fallback; direct MPEG-TS uses mpegts.js and requires Media Source Extensions. Providers must allow the app's origin for playlists and media segments. Error alerts explain when provider CORS settings or a trusted proxy may be needed. Playlist files are read locally and are not uploaded.
 
-This repository is a static browser app, not an Android TV package. It does not currently include an Android/Fire TV project, store configuration, or a release build.
+This repository includes an Android package built with Capacitor; it does not include Android TV-specific behavior, store configuration, or a signed release build.
 
 Remote configuration is a convenience control, not a security boundary: it is public client-side JSON, can be unavailable offline, and cannot prevent a user from modifying the client. Do not put secrets or access-control decisions in it. For each release, update the displayed version in `app.js` and the versioned cache name in `service-worker.js`; publish the app shell and `remote-config.json` together.
 
