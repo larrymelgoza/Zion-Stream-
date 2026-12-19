@@ -1,4 +1,4 @@
-const CACHE_NAME = "zion-streams-v1.0.2";
+const CACHE_NAME = "zion-streams-v1.1.0";
 const APP_ASSETS = [
   "index.html",
   "styles.css",

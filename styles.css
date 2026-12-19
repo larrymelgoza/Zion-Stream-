@@ -385,7 +385,7 @@ h1 > span { color: #bb8dff; }
 .program-card > small { overflow: hidden; color: #898192; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .program-card > .program-description { display: -webkit-box; overflow: hidden; color: #a49aaa; line-height: 1.4; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .program-card > progress { width: 100%; height: 4px; accent-color: var(--purple); }
-.content-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 9px 20px; border-bottom: 1px solid #ffffff0d; }
+.content-mode-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 9px 20px; border-bottom: 1px solid #ffffff0d; }
 .content-mode-switch button { min-height: 30px; border: 1px solid #ffffff14; border-radius: 6px; background: #ffffff04; color: #a79eaf; font-size: 9px; cursor: pointer; }
 .content-mode-switch button.selected, .content-mode-switch button[aria-pressed="true"] { border-color: #a46cff55; background: #a56cff19; color: #e2d0ff; }
 .epg-list-heading { padding: 15px 20px 8px; }
@@ -631,6 +631,71 @@ body.sports-hub-open { overflow: hidden; }
 .setting-agent-control .user-agent-note { align-self: stretch; }
 .setting-control textarea { width: 100%; min-height: 74px; padding: 9px 10px; border: 1px solid #ffffff14; border-radius: 7px; background: #0c0a10; color: #eee8f5; font: inherit; font-size: 9px; line-height: 1.5; resize: vertical; }
 .playlist-manager-epg { width: 100%; min-width: 0; height: 25px; padding: 0 7px; border: 1px solid #ffffff13; border-radius: 5px; background: #100d16; color: #e7deee; font-size: 8px; }
+
+.channel-manager { padding: 17px 0 19px; border-bottom: 1px solid #ffffff14; }
+.channel-manager-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.channel-manager-heading h2 { color: #e9e1ef; font-family: var(--font-display); font-size: 14px; font-weight: 600; }
+.channel-manager-heading p { padding-top: 4px; color: #91889a; font-size: 8px; }
+.channel-manager-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.channel-manager-actions .secondary-button { min-height: 28px; padding: 0 8px; font-size: 8px; }
+.channel-manager-actions .secondary-button:disabled { cursor: not-allowed; opacity: .48; }
+.channel-manager-list { display: grid; max-height: 390px; gap: 7px; overflow: auto; padding-top: 12px; }
+.channel-manager-group { overflow: hidden; border: 1px solid #ffffff12; border-radius: 8px; background: #ffffff04; }
+.channel-manager-group-heading { display: flex; min-height: 36px; align-items: center; gap: 8px; padding: 6px 9px; border-bottom: 1px solid #ffffff0d; color: #d7ccdf; font-size: 9px; cursor: pointer; }
+.channel-manager-group-heading input, .channel-manager-row input { margin: 0; accent-color: var(--purple); }
+.channel-manager-group-heading strong { min-width: 0; overflow: hidden; font-size: 9px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.channel-manager-group-heading small { margin-left: auto; color: #8f8598; font-size: 7px; }
+.channel-manager-group-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; padding: 7px 9px; }
+.channel-manager-row { display: flex; min-width: 0; align-items: center; gap: 7px; padding: 4px 2px; color: #bdb3c7; font-size: 8px; }
+.channel-manager-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-manager-row > span { flex: 1; }
+.channel-manager-row > input[type="text"] { width: 100px; min-width: 45px; height: 24px; padding: 0 6px; border: 1px solid #ffffff13; border-radius: 5px; background: #100d16; color: #e7deee; font-size: 8px; }
+.series-dialog { width: min(720px, calc(100vw - 28px)); max-height: min(82vh, 760px); }
+.series-dialog-description { max-height: 90px; overflow: auto; margin: 0 2px 12px; color: #a99fb0; font-size: 10px; line-height: 1.5; }
+.series-season-picker { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: #c9becf; font-size: 10px; }
+.series-season-picker select { min-width: 150px; height: 32px; padding: 0 8px; border: 1px solid #ffffff18; border-radius: 6px; background: #0c0a10; color: #f0eafa; }
+.series-episode-list { display: grid; max-height: 48vh; gap: 7px; overflow: auto; padding: 4px 2px; }
+.series-episode-button { display: grid; gap: 5px; padding: 11px 12px; border: 1px solid #ffffff12; border-radius: 8px; background: #ffffff05; color: #eee8f5; text-align: left; cursor: pointer; }
+.series-episode-button:hover, .series-episode-button:focus-visible { border-color: #b68bf74d; background: #a56cff18; }
+.series-episode-button strong { font-size: 10px; }
+.series-episode-button small { overflow: hidden; color: #9b91a2; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.series-dialog-status { min-height: 17px; padding: 7px 2px 0; color: #d3bedf; font-size: 9px; }
+
+.sports-league-tabs { grid-template-columns: repeat(auto-fit, minmax(55px, 1fr)); }
+
+.player-nav-rail { position: absolute; z-index: 8; inset: 0 auto 0 0; display: flex; width: min(250px, 36vw); flex-direction: column; gap: 7px; padding: 20px 14px; border-right: 1px solid #e8d8ff25; background: linear-gradient(155deg, #17111feF, #0b0912eF 75%); box-shadow: 18px 0 55px #0008; backdrop-filter: blur(28px); }
+.player-nav-rail[hidden] { display: none; }
+.player-nav-brand { flex: 0 0 auto; margin: 0 0 12px 4px; }
+.player-nav-rail > button { display: flex; min-height: 48px; align-items: center; gap: 14px; padding: 0 13px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #bcb2ca; text-align: left; cursor: pointer; }
+.player-nav-rail > button > span { display: grid; width: 22px; place-items: center; color: #b696e7; font-size: 20px; }
+.player-nav-rail > button > strong { font-size: 13px; font-weight: 600; }
+.player-nav-rail > button:hover, .player-nav-rail > button:focus-visible { border-color: #b789f84d; background: linear-gradient(110deg, #a56cff2a, #a56cff0a); color: #fff; outline: 2px solid #c5a1ff; outline-offset: 2px; }
+.tv-chrome-hidden .stage-topline, .tv-chrome-hidden .transport-bar { visibility: hidden; opacity: 0; pointer-events: none; }
+.stage-topline, .transport-bar { transition: opacity .2s ease, visibility .2s ease, right .25s ease; }
+
+body.tv-navigation { --sidebar-width: 88px; }
+body.tv-navigation .sidebar { width: var(--sidebar-width); align-items: center; padding: 22px 10px 14px; transition: width .2s ease; }
+body.tv-navigation .sidebar:focus-within { width: 248px; align-items: stretch; }
+body.tv-navigation .brand { margin: 0 0 32px; }
+body.tv-navigation .brand-name, body.tv-navigation .sidebar-label, body.tv-navigation .playlist-card, body.tv-navigation .sidebar-action, body.tv-navigation .profile-copy, body.tv-navigation .profile-menu, body.tv-navigation .nav-badge { display: none; }
+body.tv-navigation .sidebar:focus-within .brand-name, body.tv-navigation .sidebar:focus-within .sidebar-label, body.tv-navigation .sidebar:focus-within .playlist-card, body.tv-navigation .sidebar:focus-within .sidebar-action, body.tv-navigation .sidebar:focus-within .profile-copy, body.tv-navigation .sidebar:focus-within .profile-menu, body.tv-navigation .sidebar:focus-within .nav-badge { display: initial; }
+body.tv-navigation .sidebar:focus-within .brand-name { display: inline; }
+body.tv-navigation .sidebar:focus-within .sidebar-label { display: block; }
+body.tv-navigation .sidebar:focus-within .playlist-card { display: flex; }
+body.tv-navigation .sidebar:focus-within .sidebar-action { display: flex; }
+body.tv-navigation .sidebar:focus-within .profile-copy { display: grid; }
+body.tv-navigation .sidebar:focus-within .profile-menu { display: inline; }
+body.tv-navigation .sidebar:focus-within .nav-badge { display: inline-block; }
+body.tv-navigation .main-nav, body.tv-navigation .sidebar-footer { width: 100%; }
+body.tv-navigation .nav-link { justify-content: center; gap: 0; padding: 0; font-size: 0; }
+body.tv-navigation .sidebar:focus-within .nav-link { justify-content: flex-start; gap: 12px; padding: 0 11px; font-size: 13px; }
+body.tv-navigation .sidebar:focus-within .sidebar-footer > .nav-link { min-height: 37px; padding-left: 9px; font-size: 11px; }
+body.tv-navigation .nav-icon { font-size: 20px; }
+body.tv-navigation .sidebar-divider { width: 100%; margin: 17px 0; }
+body.tv-navigation .sidebar:focus-within .sidebar-divider { margin: 22px 4px 23px; }
+body.tv-navigation .profile { justify-content: center; }
+body.tv-navigation .sidebar:focus-within .profile { justify-content: flex-start; }
+body.tv-navigation button:focus-visible, body.tv-navigation a:focus-visible, body.tv-navigation select:focus-visible, body.tv-navigation input:focus-visible { outline-width: 3px; outline-offset: 3px; }
 
 @media (max-width: 800px) {
   .settings-view { padding: 0 18px 26px; }

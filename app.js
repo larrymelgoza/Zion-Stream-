@@ -19,6 +19,8 @@ const sportsLeagues = {
   mlb: { label: "MLB", path: "baseball/mlb" },
   nhl: { label: "NHL", path: "hockey/nhl" },
   ufc: { label: "UFC", path: "mma/ufc" },
+  "college-football": { label: "CFB", path: "football/college-football" },
+  soccer: { label: "SOCCER", path: "soccer/usa.1" },
   boxing: { label: "BOXING", path: null },
 };
 
@@ -33,6 +35,33 @@ const userAgentPresets = {
 function getPreferredLayout() {
   const saved = localStorage.getItem("zion-layout");
   return ["1", "2", "3", "4"].includes(saved) ? saved : "2";
+}
+
+function readStoredSet(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || "[]");
+    if (!Array.isArray(stored) || stored.some((item) => typeof item !== "string")) {
+      throw new Error(`Saved ${key.replace("zion-", "").replaceAll("-", " ")} must be a list of IDs.`);
+    }
+    return new Set(stored);
+  } catch (error) {
+    console.error(`Couldn't read ${key}:`, error);
+    return new Set();
+  }
+}
+
+function readStoredRecord(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || "{}");
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)
+        || Object.entries(stored).some(([id, name]) => !id || typeof name !== "string" || name.length > 60)) {
+      throw new Error(`Saved ${key.replace("zion-", "").replaceAll("-", " ")} must map channel IDs to folder names.`);
+    }
+    return stored;
+  } catch (error) {
+    console.error(`Couldn't read ${key}:`, error);
+    return {};
+  }
 }
 
 const defaultSettings = {
@@ -141,10 +170,15 @@ function readSavedProfiles() {
 
 const state = {
   channels: [...demoChannels],
-  contentMode: localStorage.getItem("zion-content-mode") === "movie" ? "movie" : "live",
+  contentMode: ["live", "movie", "series"].includes(localStorage.getItem("zion-content-mode"))
+    ? localStorage.getItem("zion-content-mode")
+    : "live",
   filter: "All",
   view: "live",
   favorites: new Set(JSON.parse(localStorage.getItem("zion-favorites") || "[]")),
+  hiddenChannelIds: readStoredSet("zion-hidden-channels"),
+  hiddenGroupIds: readStoredSet("zion-hidden-groups"),
+  customChannelGroups: readStoredRecord("zion-channel-folders"),
   playlistName: "Zion Demo Guide",
   portalType: null,
   savedProfiles: readSavedProfiles(),
@@ -153,6 +187,7 @@ const state = {
   selectedProfileIds: new Set(),
   sourceProfile: null,
   currentChannelId: null,
+  currentMedia: null,
   lastChannelId: localStorage.getItem("zion-last-channel"),
   collapsedGroups: new Set(),
   settings: readSettings(),
@@ -175,6 +210,11 @@ const state = {
   videoSwitchToken: 0,
   playerOverlayVisible: true,
   playerOverlayTimer: null,
+  tvChromeTimer: null,
+  tvNavTimer: null,
+  playerRate: 1,
+  seriesLoadToken: 0,
+  seriesRequestController: null,
   inlinePipOpen: false,
   inlinePipGuideWasVisible: true,
   remoteConfig: { appEnabled: true, maintenanceMode: false, message: "", features: {} },
@@ -215,6 +255,14 @@ function showToast(message, duration = 3200) {
 }
 
 const remoteFeatureNames = ["sports", "portals", "movies", "favorites", "pip"];
+const nativeRemoteConfigUrl = "https://raw.githubusercontent.com/larrymelgoza/Zion-Stream-/main/remote-config.json";
+
+function getRemoteConfigUrl() {
+  if (!window.Capacitor?.isNativePlatform?.()) return new URL("remote-config.json", document.baseURI);
+  const url = new URL(nativeRemoteConfigUrl);
+  url.searchParams.set("refresh", String(Math.floor(Date.now() / 60000)));
+  return url;
+}
 
 function applyRemoteConfig() {
   const { features } = state.remoteConfig;
@@ -236,7 +284,16 @@ function applyRemoteConfig() {
   document.querySelector("#open-sports-hub").hidden = features.sports === false;
   document.querySelector('[data-view="portal"]').hidden = features.portals === false;
   document.querySelector('[data-view="favorites"]').hidden = features.favorites === false;
+  document.querySelector('[data-player-nav="favorites"]').hidden = features.favorites === false;
+  document.querySelector("#player-favorite").hidden = features.favorites === false;
   document.querySelector('[data-content-mode="movie"]').hidden = features.movies === false;
+  document.querySelector('[data-player-nav="movies"]').hidden = features.movies === false;
+  document.querySelector('[data-content-mode="series"]').hidden = features.movies === false;
+  document.querySelector('[data-player-nav="series"]').hidden = features.movies === false;
+  document.querySelector('[data-player-nav="sports-hub"]').hidden = features.sports === false;
+  document.querySelector('[data-player-nav="multiview"]').hidden = features.sports === false;
+  document.querySelector("#player-multiview").hidden = features.sports === false;
+  document.querySelector('[data-player-nav="playlists"]').hidden = features.portals === false;
   document.querySelector("#pip-button").hidden = features.pip === false;
 
   if (features.pip === false && state.inlinePipOpen) closeInlineMiniPlayer();
@@ -246,32 +303,23 @@ function applyRemoteConfig() {
       || (state.view === "favorites" && features.favorites === false)) {
     setView("live");
   }
-  if (features.movies === false && state.contentMode === "movie") {
-    state.contentMode = "live";
-    try {
-      localStorage.setItem("zion-content-mode", "live");
-    } catch (error) {
-      showToast(`Couldn't save the selected content view: ${error.message}`);
-    }
-    document.querySelectorAll('[data-content-mode="movie"]').forEach((button) => {
-      button.classList.remove("selected");
-      button.setAttribute("aria-pressed", "false");
-    });
-    document.querySelector('[data-content-mode="live"]').classList.add("selected");
-    document.querySelector('[data-content-mode="live"]').setAttribute("aria-pressed", "true");
-    renderChannels();
+  if (features.movies === false && ["movie", "series"].includes(state.contentMode)) {
+    setContentMode("live");
   }
   if (maintenance) maintenanceView.focus();
 }
 
 async function refreshRemoteConfig() {
   const status = document.querySelector("#remote-config-status");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(new URL("remote-config.json", document.baseURI), {
+    const response = await fetch(getRemoteConfigUrl(), {
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
       headers: { Accept: "application/json" },
+      signal: controller.signal,
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const config = await response.json();
@@ -299,6 +347,7 @@ async function refreshRemoteConfig() {
       }
       if (enabled !== undefined) features[name] = enabled;
     }
+    const wasAppEnabled = state.remoteConfig.appEnabled && !state.remoteConfig.maintenanceMode;
     state.remoteConfig = {
       appEnabled: config.appEnabled !== false,
       maintenanceMode: config.maintenanceMode === true,
@@ -306,12 +355,21 @@ async function refreshRemoteConfig() {
       features,
     };
     applyRemoteConfig();
+    if (!wasAppEnabled && state.remoteConfig.appEnabled && !state.remoteConfig.maintenanceMode) {
+      try {
+        await restoreActiveProfile();
+      } catch (error) {
+        showToast(`App re-enabled, but the saved playlist could not be restored: ${error.message}`);
+      }
+    }
   } catch (error) {
     status.textContent = `Remote configuration unavailable; local defaults are active (${error.message}).`;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.1.0";
 
 function normalizeSportsText(value) {
   return String(value || "")
@@ -391,11 +449,11 @@ function renderSportsHub() {
   const cached = state.sportsHubCache.get(leagueKey);
   list.replaceChildren();
 
-  if (leagueKey === "boxing") {
+  if (!league?.path) {
     const empty = createSportsElement("div", "sports-hub-empty");
     empty.append(
-      createSportsElement("strong", "", "No ESPN boxing scoreboard"),
-      createSportsElement("span", "", "ESPN’s public scoreboard does not currently provide a boxing feed. No events are fabricated."),
+      createSportsElement("strong", "", `No ESPN ${league.label.toLocaleLowerCase()} scoreboard`),
+      createSportsElement("span", "", "ESPN’s public scoreboard does not currently provide this feed. No events are fabricated."),
     );
     list.append(empty);
     return;
@@ -638,8 +696,41 @@ function isChannelProtected(channel) {
   );
 }
 
+function getChannelGroupKey(channel) {
+  return `${channel.sourceId || "local"}::${getChannelGroupName(channel)}`;
+}
+
+function getChannelGroupName(channel) {
+  return state.customChannelGroups[channel.id]?.trim() || channel.category || "Other";
+}
+
+function isChannelHidden(channel) {
+  return state.hiddenChannelIds.has(channel.id) || state.hiddenGroupIds.has(getChannelGroupKey(channel));
+}
+
+function persistChannelVisibility() {
+  try {
+    localStorage.setItem("zion-hidden-channels", JSON.stringify([...state.hiddenChannelIds]));
+    localStorage.setItem("zion-hidden-groups", JSON.stringify([...state.hiddenGroupIds]));
+    return true;
+  } catch (error) {
+    showToast(`Couldn't save channel visibility: ${error.message}`);
+    return false;
+  }
+}
+
+function persistCustomChannelGroups() {
+  try {
+    localStorage.setItem("zion-channel-folders", JSON.stringify(state.customChannelGroups));
+    return true;
+  } catch (error) {
+    showToast(`Couldn't save custom playlist folders: ${error.message}`);
+    return false;
+  }
+}
+
 function visibleChannels() {
-  return state.channels.filter((channel) => !isChannelProtected(channel)
+  return state.channels.filter((channel) => !isChannelProtected(channel) && !isChannelHidden(channel)
     && (channel.mediaType || "live") === state.contentMode);
 }
 
@@ -977,6 +1068,130 @@ function renderPlaylistManager() {
   });
 }
 
+function renderChannelManager() {
+  const list = document.querySelector("#channel-manager-list");
+  if (!list) return;
+  const channels = state.channels.filter((channel) => channel.url);
+  const showAll = document.querySelector("#show-all-channels");
+  const hideAll = document.querySelector("#hide-all-channels");
+  document.querySelector("#channel-manager-count").textContent = channels.length
+    ? `${channels.length} channels across the loaded playlist view`
+    : "Load a playlist to manage its channels.";
+  showAll.disabled = !channels.length;
+  hideAll.disabled = !channels.length;
+  list.replaceChildren();
+  if (!channels.length) {
+    list.append(createSportsElement("div", "playlist-manager-empty", "Connect an M3U, Xtream, or Stalker playlist to manage channel visibility."));
+    return;
+  }
+
+  const groups = new Map();
+  channels.forEach((channel) => {
+    const key = getChannelGroupKey(channel);
+    if (!groups.has(key)) groups.set(key, { name: getChannelGroupName(channel), source: channel.sourceName || "", channels: [] });
+    groups.get(key).channels.push(channel);
+  });
+  groups.forEach((group, key) => {
+    const section = document.createElement("section");
+    section.className = "channel-manager-group";
+    const heading = document.createElement("label");
+    heading.className = "channel-manager-group-heading";
+    const hideGroup = document.createElement("input");
+    hideGroup.type = "checkbox";
+    hideGroup.checked = state.hiddenGroupIds.has(key);
+    hideGroup.setAttribute("aria-label", `Hide group ${group.name}`);
+    hideGroup.addEventListener("change", () => {
+      if (hideGroup.checked) state.hiddenGroupIds.add(key);
+      else state.hiddenGroupIds.delete(key);
+      if (!persistChannelVisibility()) {
+        hideGroup.checked = !hideGroup.checked;
+        if (hideGroup.checked) state.hiddenGroupIds.add(key);
+        else state.hiddenGroupIds.delete(key);
+        return;
+      }
+      renderChannelManager();
+      renderChannels();
+    });
+    const title = document.createElement("strong");
+    title.textContent = group.name;
+    const source = document.createElement("small");
+    source.textContent = group.source ? `${group.source} · ${group.channels.length}` : String(group.channels.length);
+    heading.append(hideGroup, title, source);
+    const rows = document.createElement("div");
+    rows.className = "channel-manager-group-rows";
+    group.channels.forEach((channel) => {
+      const row = document.createElement("div");
+      row.className = "channel-manager-row";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = state.hiddenChannelIds.has(channel.id);
+      checkbox.setAttribute("aria-label", `Hide channel ${channel.name}`);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) state.hiddenChannelIds.add(channel.id);
+        else state.hiddenChannelIds.delete(channel.id);
+        if (!persistChannelVisibility()) {
+          checkbox.checked = !checkbox.checked;
+          if (checkbox.checked) state.hiddenChannelIds.add(channel.id);
+          else state.hiddenChannelIds.delete(channel.id);
+          return;
+        }
+        renderChannels();
+      });
+      const name = document.createElement("span");
+      name.textContent = channel.name;
+      const folder = document.createElement("input");
+      folder.type = "text";
+      folder.maxLength = 60;
+      folder.placeholder = "Folder";
+      folder.value = state.customChannelGroups[channel.id] || "";
+      folder.setAttribute("aria-label", `Custom folder for ${channel.name}`);
+      folder.addEventListener("change", () => {
+        const previous = state.customChannelGroups[channel.id];
+        const value = folder.value.trim();
+        if (value) state.customChannelGroups[channel.id] = value;
+        else delete state.customChannelGroups[channel.id];
+        if (!persistCustomChannelGroups()) {
+          if (previous) state.customChannelGroups[channel.id] = previous;
+          else delete state.customChannelGroups[channel.id];
+          folder.value = previous || "";
+          return;
+        }
+        renderChannelManager();
+        renderChannels();
+      });
+      row.append(checkbox, name, folder);
+      rows.append(row);
+    });
+    section.append(heading, rows);
+    list.append(section);
+  });
+}
+
+function setAllChannelVisibility(hidden) {
+  const channels = state.channels.filter((channel) => channel.url);
+  const channelIds = new Set(channels.map((channel) => channel.id));
+  const groupIds = new Set(channels.map(getChannelGroupKey));
+  const previousChannelIds = new Set(state.hiddenChannelIds);
+  const previousGroupIds = new Set(state.hiddenGroupIds);
+  if (hidden) {
+    channelIds.forEach((id) => state.hiddenChannelIds.add(id));
+    groupIds.forEach((id) => state.hiddenGroupIds.add(id));
+  } else {
+    channelIds.forEach((id) => state.hiddenChannelIds.delete(id));
+    groupIds.forEach((id) => state.hiddenGroupIds.delete(id));
+  }
+  if (!persistChannelVisibility()) {
+    state.hiddenChannelIds = previousChannelIds;
+    state.hiddenGroupIds = previousGroupIds;
+    return;
+  }
+  document.querySelector("#channel-manager-status").textContent = hidden
+    ? "All channels and groups in this playlist view are hidden."
+    : "All channels and groups in this playlist view are visible.";
+  renderChannelManager();
+  renderChannels();
+}
+
 function updatePlaylistViewOptions() {
   const select = document.querySelector("#playlist-view-select");
   if (!select) return;
@@ -1096,6 +1311,8 @@ document.querySelector("#playlist-view-select").addEventListener("change", (even
     updatePlaylistViewOptions();
   });
 });
+document.querySelector("#show-all-channels").addEventListener("click", () => setAllChannelVisibility(false));
+document.querySelector("#hide-all-channels").addEventListener("click", () => setAllChannelVisibility(true));
 
 function setActivePlaylistView(view) {
   state.activePlaylistView = view;
@@ -1231,6 +1448,7 @@ function reportStreamFailure(status, url, format = "auto") {
   } else if (format === "hls" || isHlsUrl(url)) {
     message = "HLS failed. The playlist or segments may be blocked by CORS; ask the provider to allow this app or use a trusted proxy.";
   }
+  console.warn(`[Zion Streams] ${message} The channel list remains available.`);
   status.textContent = message;
   showToast(message);
 }
@@ -1364,8 +1582,9 @@ function loadStream(video, url, status, userAgent = "", isLive = true) {
 function renderChannels() {
   const query = searchInput.value.trim().toLocaleLowerCase();
   const channels = visibleChannels().filter((channel) => {
-    const matchesQuery = `${channel.name} ${channel.category} ${channel.number ?? ""}`.toLocaleLowerCase().includes(query);
-    const matchesFilter = state.filter === "All" || channel.category === state.filter;
+    const category = getChannelGroupName(channel);
+    const matchesQuery = `${channel.name} ${category} ${channel.number ?? ""}`.toLocaleLowerCase().includes(query);
+    const matchesFilter = state.filter === "All" || category === state.filter;
     const matchesFavorites = state.view !== "favorites" || state.favorites.has(channel.id);
     return matchesQuery && matchesFilter && matchesFavorites;
   });
@@ -1373,21 +1592,27 @@ function renderChannels() {
   const channelList = document.querySelector("#epg-channel-list");
   channelList.replaceChildren();
   emptyState.hidden = channels.length > 0;
-  emptyState.querySelector("strong").textContent = channels.length ? "" : state.contentMode === "movie" ? "No movies found" : "No channels found";
+  emptyState.querySelector("strong").textContent = channels.length ? ""
+    : state.contentMode === "movie" ? "No movies found"
+      : state.contentMode === "series" ? "No TV shows found" : "No channels found";
   emptyState.querySelector("span").textContent = channels.length
     ? ""
     : state.contentMode === "movie"
       ? "This playlist may not provide VOD movies, or its M3U categories may not identify them."
+      : state.contentMode === "series"
+        ? "Xtream TV shows appear here when the provider supports the standard series API."
       : "Try another search or add a playlist.";
-  document.querySelector("#program-guide").hidden = state.contentMode === "movie";
+  document.querySelector("#program-guide").hidden = state.contentMode !== "live";
   document.querySelector("#channel-heading").textContent = state.view === "favorites"
-    ? `Favorite ${state.contentMode === "movie" ? "movies" : "channels"}`
-    : state.contentMode === "movie" ? "Movies" : "Live channels";
-  document.querySelector(".epg-list-heading > span:first-child").textContent = state.contentMode === "movie" ? "MOVIES" : "CHANNELS";
+    ? `Favorite ${state.contentMode === "movie" ? "movies" : state.contentMode === "series" ? "TV shows" : "channels"}`
+    : state.contentMode === "movie" ? "Movies" : state.contentMode === "series" ? "TV shows" : "Live channels";
+  document.querySelector(".epg-list-heading > span:first-child").textContent = state.contentMode === "movie"
+    ? "MOVIES" : state.contentMode === "series" ? "TV SHOWS" : "CHANNELS";
+  document.querySelector('[data-content-mode="series"]').hidden = state.remoteConfig.features.movies === false;
   document.querySelector("#guide-channel-count").textContent = String(channels.length);
   const groups = new Map();
   channels.forEach((channel) => {
-    const category = channel.category || "Other";
+    const category = getChannelGroupName(channel);
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(channel);
   });
@@ -1462,6 +1687,10 @@ function renderChannels() {
 
       playButton.append(number, logo, copy);
       playButton.addEventListener("click", () => {
+        if (channel.mediaType === "series") {
+          void openSeriesDetails(channel);
+          return;
+        }
         if (!channel.url) {
           showToast(`${channel.name} is a demo channel. Add a playlist to watch live.`);
           return;
@@ -1475,9 +1704,18 @@ function renderChannels() {
       favorite.setAttribute("aria-pressed", String(state.favorites.has(channel.id)));
       favorite.textContent = state.favorites.has(channel.id) ? "♥" : "♡";
       favorite.addEventListener("click", () => {
+        const wasFavorite = state.favorites.has(channel.id);
         if (state.favorites.has(channel.id)) state.favorites.delete(channel.id);
         else state.favorites.add(channel.id);
-        localStorage.setItem("zion-favorites", JSON.stringify([...state.favorites]));
+        try {
+          localStorage.setItem("zion-favorites", JSON.stringify([...state.favorites]));
+        } catch (error) {
+          if (wasFavorite) state.favorites.add(channel.id);
+          else state.favorites.delete(channel.id);
+          showToast(`Couldn't save favorites: ${error.message}`);
+          return;
+        }
+        updatePlayerQuickControls();
         renderChannels();
       });
       row.append(playButton, favorite);
@@ -1510,6 +1748,9 @@ function openPlayer(channel) {
   const switchToken = state.videoSwitchToken;
   targetVideo.classList.remove("is-active", "is-ready", "is-fading");
   targetVideo.classList.add(preservePreviousFrame ? "is-staging" : "is-active");
+  targetVideo.playbackRate = 1;
+  [...targetVideo.textTracks].forEach((track) => { track.mode = "disabled"; });
+  state.playerRate = 1;
   document.querySelector("#stage-empty").hidden = preservePreviousFrame;
   targetVideo.addEventListener("loadeddata", () => {
     if (switchToken !== state.videoSwitchToken) return;
@@ -1534,9 +1775,11 @@ function openPlayer(channel) {
       stopStream(standbyVideo);
       updatePlayButton();
       updatePlaybackProgress();
+      updatePlayerQuickControls();
     }, 240);
   }, { once: true });
   state.currentChannelId = channel.id;
+  state.currentMedia = channel;
   state.lastChannelId = channel.id;
   try {
     localStorage.setItem("zion-last-channel", channel.id);
@@ -1546,7 +1789,8 @@ function openPlayer(channel) {
   document.querySelector("#live-channel-number").textContent = channel.number || channel.category || "LIVE TV";
   document.querySelector("#live-channel-name").textContent = channel.name;
   document.querySelector("#mini-pip-channel-title").textContent = channel.name;
-  document.querySelector("#playback-type-label").textContent = channel.mediaType === "movie" ? "MOVIE" : "LIVE";
+  document.querySelector("#playback-type-label").textContent = channel.seriesId
+    ? "EPISODE" : channel.mediaType === "movie" ? "MOVIE" : "LIVE";
   document.querySelector("#transport-channel-title").textContent = `${channel.name} · Zion Streams`;
   updateCurrentProgramGuide(channel);
   const logo = document.querySelector("#live-channel-logo");
@@ -1568,6 +1812,7 @@ function openPlayer(channel) {
   setStalkerCookieForChannel(channel);
   loadStream(targetVideo, channel.url, playerStatus, channel.userAgent || state.settings.userAgent, channel.mediaType !== "movie");
   applySettings();
+  updatePlayerQuickControls();
   showPlayerOverlayForChannel();
   renderChannels();
 }
@@ -1593,6 +1838,7 @@ function resetLivePlayer() {
   secondaryVideo.classList.remove("is-active", "is-ready", "is-fading");
   secondaryVideo.classList.add("is-staging");
   state.currentChannelId = null;
+  state.currentMedia = null;
   clearTimeout(state.playerOverlayTimer);
   state.playerOverlayTimer = null;
   updatePlayerProgramOverlay(null, null);
@@ -1614,6 +1860,7 @@ function resetLivePlayer() {
   document.querySelector("#live-channel-fallback").hidden = false;
   updatePlayButton();
   updatePlaybackProgress();
+  updatePlayerQuickControls();
   renderChannels();
 }
 
@@ -1663,6 +1910,181 @@ function formatPlayerTime(seconds) {
   return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, "0")}`;
 }
 
+function updatePlayerQuickControls() {
+  const channel = state.currentMedia || state.channels.find((item) => item.id === state.currentChannelId);
+  const favorite = Boolean(channel && state.favorites.has(channel.id));
+  const favoriteButton = document.querySelector("#player-favorite");
+  favoriteButton.textContent = favorite ? "♥" : "♡";
+  favoriteButton.disabled = !channel;
+  favoriteButton.setAttribute("aria-pressed", String(favorite));
+  favoriteButton.setAttribute("aria-label", favorite ? "Remove channel from favorites" : "Add channel to favorites");
+
+  const speedButton = document.querySelector("#playback-speed");
+  const canChangeSpeed = channel?.mediaType === "movie"
+    && Number.isFinite(mainVideo.duration)
+    && mainVideo.duration > 0;
+  speedButton.disabled = !canChangeSpeed;
+  speedButton.textContent = `${state.playerRate}×`;
+  speedButton.setAttribute("aria-label", canChangeSpeed
+    ? `Playback speed ${state.playerRate} times`
+    : "Playback speed is available for on-demand video");
+
+  const tracks = [...mainVideo.textTracks].filter((track) => ["captions", "subtitles"].includes(track.kind));
+  const selected = tracks.findIndex((track) => track.mode === "showing");
+  const captionsButton = document.querySelector("#captions-button");
+  captionsButton.disabled = tracks.length === 0;
+  captionsButton.setAttribute("aria-pressed", String(selected >= 0));
+  captionsButton.setAttribute("aria-label", selected >= 0
+    ? `Captions on: ${tracks[selected].label || "track"}`
+    : tracks.length ? "Turn captions on" : "Captions unavailable for this stream");
+  captionsButton.classList.toggle("is-selected", selected >= 0);
+}
+
+function toggleCurrentFavorite() {
+  const channel = state.currentMedia || state.channels.find((item) => item.id === state.currentChannelId);
+  if (!channel) return;
+  const wasFavorite = state.favorites.has(channel.id);
+  if (state.favorites.has(channel.id)) state.favorites.delete(channel.id);
+  else state.favorites.add(channel.id);
+  try {
+    localStorage.setItem("zion-favorites", JSON.stringify([...state.favorites]));
+  } catch (error) {
+    if (wasFavorite) state.favorites.add(channel.id);
+    else state.favorites.delete(channel.id);
+    showToast(`Couldn't save favorites: ${error.message}`);
+    return;
+  }
+  updatePlayerQuickControls();
+  renderChannels();
+}
+
+function cyclePlaybackSpeed() {
+  const speeds = [1, 1.25, 1.5, 2];
+  const currentIndex = speeds.indexOf(state.playerRate);
+  state.playerRate = speeds[(currentIndex + 1) % speeds.length];
+  mainVideo.playbackRate = state.playerRate;
+  updatePlayerQuickControls();
+}
+
+function cycleCaptions() {
+  const tracks = [...mainVideo.textTracks].filter((track) => ["captions", "subtitles"].includes(track.kind));
+  if (!tracks.length) {
+    showToast("This stream does not provide selectable subtitle or caption tracks.");
+    return;
+  }
+  const activeIndex = tracks.findIndex((track) => track.mode === "showing");
+  tracks.forEach((track) => { track.mode = "disabled"; });
+  if (activeIndex < 0) tracks[0].mode = "showing";
+  else if (activeIndex < tracks.length - 1) tracks[activeIndex + 1].mode = "showing";
+  updatePlayerQuickControls();
+}
+
+function showTVPlaybackChrome() {
+  clearTimeout(state.tvChromeTimer);
+  livePlayerLayout.classList.remove("tv-chrome-hidden");
+  if (!document.fullscreenElement || !document.body.classList.contains("tv-navigation")) return;
+  state.tvChromeTimer = setTimeout(() => {
+    if (livePlayerLayout.classList.contains("tv-nav-open")) return;
+    livePlayerLayout.classList.add("tv-chrome-hidden");
+    if (livePlayerLayout.contains(document.activeElement)
+        && document.activeElement.matches(".stage-topline button, .transport-bar button, .transport-bar input")) {
+      mainVideo.focus();
+    }
+  }, 5000);
+}
+
+function openTVNavigation() {
+  if (document.fullscreenElement !== livePlayerLayout) return;
+  clearTimeout(state.tvChromeTimer);
+  clearTimeout(state.tvNavTimer);
+  livePlayerLayout.classList.remove("tv-chrome-hidden");
+  livePlayerLayout.classList.add("tv-nav-open");
+  document.querySelector("#player-nav-rail").hidden = false;
+  document.querySelector("#player-nav-rail button:not(:disabled)")?.focus();
+  state.tvNavTimer = setTimeout(() => closeTVNavigation(), 12000);
+}
+
+function closeTVNavigation(returnToVideo = true) {
+  clearTimeout(state.tvNavTimer);
+  state.tvNavTimer = null;
+  livePlayerLayout.classList.remove("tv-nav-open");
+  document.querySelector("#player-nav-rail").hidden = true;
+  if (returnToVideo) mainVideo.focus();
+  showTVPlaybackChrome();
+}
+
+async function navigateFromTVRail(destination) {
+  closeTVNavigation(false);
+  if (document.fullscreenElement === livePlayerLayout) {
+    try {
+      await document.exitFullscreen();
+    } catch (error) {
+      showToast(`Could not leave full screen: ${describePictureInPictureError(error)}`);
+      return;
+    }
+  }
+  if (destination === "continue") {
+    const channel = state.channels.find((item) => item.id === state.lastChannelId && !isChannelHidden(item));
+    if (!channel) {
+      showToast("No saved channel is available to continue watching.");
+      return;
+    }
+    if (channel.mediaType === "series") {
+      setContentMode("series");
+      setView("live");
+      void openSeriesDetails(channel);
+      return;
+    }
+    if (!channel.url) {
+      showToast("The saved item does not have a playable stream.");
+      return;
+    }
+    setContentMode(channel.mediaType === "movie" ? "movie" : "live");
+    openPlayer(channel);
+    document.querySelector("#toggle-guide").focus();
+    return;
+  }
+  if (destination === "movies") {
+    setContentMode("movie");
+    setView("live");
+    document.querySelector("#toggle-guide").focus();
+    return;
+  }
+  if (destination === "series") {
+    setContentMode("series");
+    setView("live");
+    document.querySelector("#toggle-guide").focus();
+    return;
+  }
+  if (destination === "live") {
+    setContentMode("live");
+    setView("live");
+    document.querySelector("#toggle-guide").focus();
+    return;
+  }
+  if (destination === "sports-hub") {
+    document.querySelector("#open-sports-hub").focus();
+    openSportsHub();
+    return;
+  }
+  if (destination === "multiview") {
+    setView("sports");
+    document.querySelector('[data-layout="1"]').focus();
+    return;
+  }
+  if (destination === "playlists") {
+    setView("portal");
+    document.querySelector("#xtream-tab").focus();
+    return;
+  }
+  setView(destination);
+  const focusTargets = {
+    favorites: "#toggle-guide",
+    settings: '[data-settings-tab="appearance"]',
+  };
+  document.querySelector(focusTargets[destination])?.focus();
+}
+
 document.querySelector("#toggle-guide").addEventListener("click", () => setGuideVisible(epgPanel.hidden));
 document.querySelector("#collapse-guide").addEventListener("click", () => setGuideVisible(false));
 document.querySelector("#show-guide").addEventListener("click", () => setGuideVisible(true));
@@ -1673,6 +2095,21 @@ document.querySelector("#toggle-player-info").addEventListener("click", () => {
 });
 document.querySelector("#previous-channel").addEventListener("click", () => playAdjacentChannel(-1));
 document.querySelector("#next-channel").addEventListener("click", () => playAdjacentChannel(1));
+document.querySelector("#playback-speed").addEventListener("click", cyclePlaybackSpeed);
+document.querySelector("#captions-button").addEventListener("click", cycleCaptions);
+document.querySelector("#player-favorite").addEventListener("click", toggleCurrentFavorite);
+document.querySelector("#player-multiview").addEventListener("click", () => setView("sports"));
+document.querySelectorAll("[data-player-nav]").forEach((button) => {
+  button.addEventListener("click", () => { void navigateFromTVRail(button.dataset.playerNav); });
+});
+document.querySelector("#series-dialog-close").addEventListener("click", () => {
+  document.querySelector("#series-dialog").close();
+});
+document.querySelector("#series-dialog").addEventListener("close", () => {
+  state.seriesLoadToken += 1;
+  state.seriesRequestController?.abort();
+  state.seriesRequestController = null;
+});
 document.querySelector("#toggle-play").addEventListener("click", async () => {
   if (mainVideo.paused) {
     try {
@@ -1848,8 +2285,17 @@ playerVideos.forEach((video) => {
     if (state.appUpdatePending && (!state.currentChannelId || mainVideo.paused)) window.location.reload();
   });
   video.addEventListener("timeupdate", updatePlaybackProgress);
-  video.addEventListener("durationchange", updatePlaybackProgress);
-  video.addEventListener("loadedmetadata", updatePlaybackProgress);
+  video.addEventListener("durationchange", () => {
+    updatePlaybackProgress();
+    if (video === mainVideo) updatePlayerQuickControls();
+  });
+  video.addEventListener("loadedmetadata", () => {
+    updatePlaybackProgress();
+    if (video === mainVideo) updatePlayerQuickControls();
+  });
+  video.textTracks?.addEventListener("addtrack", () => {
+    if (video === mainVideo) updatePlayerQuickControls();
+  });
 });
 
 function setView(view) {
@@ -1872,7 +2318,7 @@ function setView(view) {
   pageTitle.textContent = isPortal ? "Portal login" : isSettings ? "Settings"
     : view === "favorites" ? "Favorites"
       : isSports ? "Multi-screen"
-        : state.contentMode === "movie" ? "Movies" : "Live TV";
+        : state.contentMode === "movie" ? "Movies" : state.contentMode === "series" ? "TV Shows" : "Live TV";
   if ((isSports || isPortal) && !state.inlinePipOpen) mainVideo.pause();
   if (isSettings) {
     updateSettingsControls();
@@ -1885,21 +2331,46 @@ function setView(view) {
   if (!isSports && !isPortal && !isSettings) {
     if (view === "live" || view === "favorites") state.filter = "All";
     document.querySelector("#channel-heading").textContent = view === "favorites"
-      ? `Favorite ${state.contentMode === "movie" ? "movies" : "channels"}`
-      : state.contentMode === "movie" ? "Movies" : "Live channels";
+      ? `Favorite ${state.contentMode === "movie" ? "movies" : state.contentMode === "series" ? "TV shows" : "channels"}`
+      : state.contentMode === "movie" ? "Movies" : state.contentMode === "series" ? "TV shows" : "Live channels";
     renderChannels();
   }
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function setContentMode(mode) {
+  if (["movie", "series"].includes(mode) && state.remoteConfig.features.movies === false) return;
+  if (!["live", "movie", "series"].includes(mode) || mode === state.contentMode) return;
+  state.contentMode = mode;
+  try {
+    localStorage.setItem("zion-content-mode", mode);
+  } catch (error) {
+    showToast(`Couldn't save the selected content view: ${error.message}`);
+  }
+  if (state.view === "live") pageTitle.textContent = mode === "movie" ? "Movies" : mode === "series" ? "TV Shows" : "Live TV";
+  state.filter = "All";
+  document.querySelectorAll("[data-content-mode]").forEach((item) => {
+    const selected = item.dataset.contentMode === mode;
+    item.classList.toggle("selected", selected);
+    item.setAttribute("aria-pressed", String(selected));
+  });
+  document.querySelectorAll(".filter-chip").forEach((chip) => chip.classList.toggle("selected", chip.dataset.filter === "All"));
+  const currentChannel = state.channels.find((channel) => channel.id === state.currentChannelId);
+  if (currentChannel && (currentChannel.mediaType || "live") !== mode) resetLivePlayer();
+  renderChannels();
+  updateSportsChannels();
+}
+
 function parseM3U(text) {
   const lines = text.split(/\r?\n/);
   const parsed = [];
   let pending = null;
+  let skippedEntries = 0;
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (line.startsWith("#EXTINF:")) {
+      if (pending) skippedEntries += 1;
       const name = line.match(/,(.+)$/)?.[1]?.trim();
       const group = line.match(/group-title="([^"]+)"/i)?.[1]?.trim();
       const logo = line.match(/tvg-logo="([^"]+)"/i)?.[1]?.trim();
@@ -1934,14 +2405,22 @@ function parseM3U(text) {
             color: "linear-gradient(135deg,#694a93,#211b2e)",
             label: pending.category.toUpperCase(),
           });
-        }
+        } else skippedEntries += 1;
       } catch {
-        // Ignore invalid playlist entries; other valid entries can still be imported.
+        skippedEntries += 1;
       }
       pending = null;
     }
   }
-  return parsed;
+  if (pending) skippedEntries += 1;
+  return { channels: parsed, skippedEntries };
+}
+
+function reportSkippedM3uEntries(count) {
+  if (!count) return "";
+  const message = `Skipped ${count} malformed or unsupported M3U entr${count === 1 ? "y" : "ies"}.`;
+  console.warn(`[Zion Streams] ${message}`);
+  return message;
 }
 
 function normalizePortalUrl(value) {
@@ -1961,10 +2440,11 @@ function normalizePortalUrl(value) {
   return url;
 }
 
-async function requestPortalApi(baseUrl, username, password, action, signal, userAgent = "") {
+async function requestPortalApi(baseUrl, username, password, action, signal, userAgent = "", extraParams = {}) {
   const endpoint = new URL("player_api.php", baseUrl);
   const params = new URLSearchParams({ username, password });
   if (action) params.set("action", action);
+  Object.entries(extraParams).forEach(([key, value]) => params.set(key, String(value)));
   endpoint.search = params.toString();
   let response;
   try {
@@ -1986,12 +2466,13 @@ async function requestPortalApi(baseUrl, username, password, action, signal, use
 }
 
 function makePortalChannels(streams, categories, baseUrl, username, password, userAgent = "") {
-  const categoryNames = new Map(categories.map((category) => [
+  const categoryNames = new Map(categories.filter((category) => category && typeof category === "object").map((category) => [
     String(category.category_id),
     category.category_name || "Other",
   ]));
   const basePath = baseUrl.pathname.replace(/\/+$/, "");
   return streams.flatMap((stream) => {
+    if (!stream || typeof stream !== "object") return [];
     const streamId = String(stream.stream_id ?? "");
     if (!/^\d+$/.test(streamId)) return [];
     const extension = /^[a-z0-9]+$/i.test(stream.container_extension || "")
@@ -2018,12 +2499,13 @@ function makePortalChannels(streams, categories, baseUrl, username, password, us
 }
 
 function makePortalMovieChannels(streams, categories, baseUrl, username, password, userAgent = "") {
-  const categoryNames = new Map(categories.map((category) => [
+  const categoryNames = new Map(categories.filter((category) => category && typeof category === "object").map((category) => [
     String(category.category_id),
     category.category_name || "Movies",
   ]));
   const basePath = baseUrl.pathname.replace(/\/+$/, "");
   return streams.flatMap((stream) => {
+    if (!stream || typeof stream !== "object") return [];
     const streamId = String(stream.stream_id ?? "");
     if (!/^\d+$/.test(streamId)) return [];
     const extension = /^[a-z0-9]+$/i.test(stream.container_extension || "")
@@ -2054,16 +2536,198 @@ async function loadXtreamMovieChannels(baseUrl, username, password, signal, user
     requestPortalApi(baseUrl, username, password, "get_vod_categories", signal, userAgent),
     requestPortalApi(baseUrl, username, password, "get_vod_streams", signal, userAgent),
   ]);
-  if (categoriesResult.status !== "fulfilled" || streamsResult.status !== "fulfilled") {
-    return { channels: [], warning: "This provider did not return Xtream VOD categories and streams." };
+  if (streamsResult.status !== "fulfilled") {
+    return { channels: [], warning: "Xtream VOD streams could not be loaded." };
   }
-  if (!Array.isArray(categoriesResult.value) || !Array.isArray(streamsResult.value)) {
-    return { channels: [], warning: "The provider returned an unsupported Xtream VOD response." };
-  }
+  if (!Array.isArray(streamsResult.value)) return { channels: [], warning: "The provider returned an unsupported Xtream VOD stream response." };
+  const categories = categoriesResult.status === "fulfilled" && Array.isArray(categoriesResult.value)
+    ? categoriesResult.value
+    : [];
+  const channels = makePortalMovieChannels(streamsResult.value, categories, baseUrl, username, password, userAgent);
+  const skippedCount = streamsResult.value.length - channels.length;
   return {
-    channels: makePortalMovieChannels(streamsResult.value, categoriesResult.value, baseUrl, username, password, userAgent),
-    warning: "",
+    channels,
+    warning: [
+      categories.length || !streamsResult.value.length ? "" : "Xtream VOD categories are unavailable; uncategorized movies will still load.",
+      skippedCount ? `Skipped ${skippedCount} malformed Xtream VOD entries.` : "",
+    ].filter(Boolean).join(" "),
   };
+}
+
+function makePortalSeriesChannels(seriesList, categories, baseUrl, username, password, userAgent = "") {
+  const categoryNames = new Map(categories.filter((category) => category && typeof category === "object").map((category) => [
+    String(category.category_id),
+    category.category_name || "TV Shows",
+  ]));
+  return seriesList.flatMap((series) => {
+    if (!series || typeof series !== "object") return [];
+    const seriesId = String(series.series_id ?? series.id ?? "");
+    if (!/^\d+$/.test(seriesId)) return [];
+    const category = categoryNames.get(String(series.category_id)) || "TV Shows";
+    return [{
+      id: `xtream-series-${baseUrl.host}-${seriesId}`,
+      name: series.name || `TV show ${seriesId}`,
+      category,
+      mediaType: "series",
+      seriesId,
+      seriesServer: baseUrl.href,
+      seriesUsername: username,
+      seriesPassword: password,
+      label: category.toUpperCase(),
+      symbol: (series.name || "TV").slice(0, 2).toUpperCase(),
+      color: "linear-gradient(135deg,#694a93,#211b2e)",
+      logo: series.cover || series.stream_icon || "",
+      plot: series.plot || "",
+      userAgent,
+    }];
+  });
+}
+
+async function loadXtreamSeriesChannels(baseUrl, username, password, signal, userAgent) {
+  const [categoriesResult, seriesResult] = await Promise.allSettled([
+    requestPortalApi(baseUrl, username, password, "get_series_categories", signal, userAgent),
+    requestPortalApi(baseUrl, username, password, "get_series", signal, userAgent),
+  ]);
+  if (seriesResult.status !== "fulfilled") return { channels: [], warning: "Xtream TV shows could not be loaded." };
+  if (!Array.isArray(seriesResult.value)) return { channels: [], warning: "The provider returned an unsupported TV show response." };
+  const categories = categoriesResult.status === "fulfilled" && Array.isArray(categoriesResult.value)
+    ? categoriesResult.value
+    : [];
+  const channels = makePortalSeriesChannels(seriesResult.value, categories, baseUrl, username, password, userAgent);
+  const skippedCount = seriesResult.value.length - channels.length;
+  return {
+    channels,
+    warning: [
+      categories.length || !seriesResult.value.length ? "" : "Xtream TV show categories are unavailable; uncategorized shows will still load.",
+      skippedCount ? `Skipped ${skippedCount} malformed Xtream TV show entries.` : "",
+    ].filter(Boolean).join(" "),
+  };
+}
+
+async function loadXtreamPortalChannels(baseUrl, username, password, signal, userAgent) {
+  const [liveCategories, liveStreams, movies, series] = await Promise.allSettled([
+    requestPortalApi(baseUrl, username, password, "get_live_categories", signal, userAgent),
+    requestPortalApi(baseUrl, username, password, "get_live_streams", signal, userAgent),
+    loadXtreamMovieChannels(baseUrl, username, password, signal, userAgent),
+    loadXtreamSeriesChannels(baseUrl, username, password, signal, userAgent),
+  ]);
+  const channels = [];
+  const warnings = [];
+  if (liveStreams.status === "fulfilled" && Array.isArray(liveStreams.value)) {
+    const categories = liveCategories.status === "fulfilled" && Array.isArray(liveCategories.value)
+      ? liveCategories.value
+      : [];
+    const liveChannels = makePortalChannels(liveStreams.value, categories, baseUrl, username, password, userAgent);
+    channels.push(...liveChannels);
+    if (liveCategories.status !== "fulfilled" || !Array.isArray(liveCategories.value)) {
+      warnings.push("Xtream live TV categories could not be loaded; channels will use default groups.");
+    }
+    if (liveStreams.value.length > liveChannels.length) {
+      warnings.push(`Skipped ${liveStreams.value.length - liveChannels.length} malformed Xtream live TV entries.`);
+    }
+  } else {
+    warnings.push("Xtream live TV streams could not be loaded.");
+  }
+  if (movies.status === "fulfilled") {
+    channels.push(...movies.value.channels);
+    if (movies.value.warning) warnings.push(movies.value.warning);
+  } else {
+    warnings.push("Xtream VOD movies could not be loaded.");
+  }
+  if (series.status === "fulfilled") {
+    channels.push(...series.value.channels);
+    if (series.value.warning) warnings.push(series.value.warning);
+  } else {
+    warnings.push("Xtream TV shows could not be loaded.");
+  }
+  return { channels, warnings };
+}
+
+async function openSeriesDetails(series) {
+  if (!series.seriesId || !series.seriesServer || !series.seriesUsername || !series.seriesPassword) {
+    showToast("This TV show is missing its Xtream source details.");
+    return;
+  }
+  const dialog = document.querySelector("#series-dialog");
+  const seasonSelect = document.querySelector("#series-season-select");
+  const episodeList = document.querySelector("#series-episode-list");
+  const status = document.querySelector("#series-dialog-status");
+  const token = ++state.seriesLoadToken;
+  state.seriesRequestController?.abort();
+  document.querySelector("#series-dialog-title").textContent = series.name;
+  document.querySelector("#series-dialog-description").textContent = series.plot || "Choose a season and episode to watch.";
+  seasonSelect.replaceChildren();
+  seasonSelect.disabled = true;
+  episodeList.replaceChildren();
+  status.textContent = "Loading seasons and episodes…";
+  if (!dialog.open) dialog.showModal();
+  const controller = new AbortController();
+  state.seriesRequestController = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const baseUrl = normalizePortalUrl(series.seriesServer);
+    const result = await requestPortalApi(
+      baseUrl,
+      series.seriesUsername,
+      series.seriesPassword,
+      "get_series_info",
+      controller.signal,
+      series.userAgent || state.settings.userAgent,
+      { series_id: series.seriesId },
+    );
+    if (token !== state.seriesLoadToken || !dialog.open) return;
+    const seasons = result?.episodes;
+    if (!seasons || typeof seasons !== "object" || Array.isArray(seasons)) {
+      throw new Error("The provider returned no episode list for this show.");
+    }
+    const entries = Object.entries(seasons).filter(([, episodes]) => Array.isArray(episodes));
+    if (!entries.length) throw new Error("The provider returned no playable episodes for this show.");
+    entries.forEach(([season]) => seasonSelect.add(new Option(`Season ${season}`, season)));
+    seasonSelect.disabled = false;
+    const renderEpisodes = () => {
+      episodeList.replaceChildren();
+      const selectedEpisodes = entries.find(([season]) => season === seasonSelect.value)?.[1] || [];
+      selectedEpisodes.forEach((episode) => {
+        const episodeId = String(episode.id ?? episode.stream_id ?? "");
+        if (!/^\d+$/.test(episodeId)) return;
+        const number = episode.episode_num == null ? "" : `Episode ${episode.episode_num}`;
+        const title = episode.title || episode.name || number || `Episode ${episodeId}`;
+        const button = createSportsElement("button", "series-episode-button");
+        button.type = "button";
+        const heading = createSportsElement("strong", "", [number, title].filter(Boolean).join(" · "));
+        const info = createSportsElement("small", "", episode.info?.plot || episode.plot || "");
+        button.append(heading, info);
+        button.addEventListener("click", () => {
+          const extension = /^[a-z0-9]+$/i.test(episode.container_extension || "")
+            ? episode.container_extension
+            : "mp4";
+          const episodeUrl = new URL(baseUrl);
+          const basePath = baseUrl.pathname.replace(/\/+$/, "");
+          episodeUrl.pathname = `${basePath}/series/${encodeURIComponent(series.seriesUsername)}/${encodeURIComponent(series.seriesPassword)}/${episodeId}.${extension}`;
+          episodeUrl.search = "";
+          const episodeNumber = episode.episode_num == null ? "" : ` · S${seasonSelect.value} E${episode.episode_num}`;
+          const playableEpisode = {
+            ...series,
+            name: `${series.name}${episodeNumber} · ${title}`,
+            mediaType: "movie",
+            url: episodeUrl.href,
+          };
+          dialog.close();
+          openPlayer(playableEpisode);
+        });
+        episodeList.append(button);
+      });
+    };
+    seasonSelect.onchange = renderEpisodes;
+    renderEpisodes();
+    status.textContent = "";
+  } catch (error) {
+    if (token === state.seriesLoadToken && dialog.open) {
+      status.textContent = error.message;
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function normalizeStalkerPortalUrl(value) {
@@ -2154,9 +2818,14 @@ async function loadProfileChannels(profile) {
     const url = validatePlaylistUrl(profile.url);
     const text = await fetchPlaylistUrl(url, userAgent);
     if (!text.trimStart().startsWith("#EXTM3U")) throw new Error("The source did not return a valid M3U playlist.");
-    const channels = parseM3U(text);
+    const parsed = parseM3U(text);
+    const channels = parsed.channels;
+    const warning = reportSkippedM3uEntries(parsed.skippedEntries);
     if (!channels.length) throw new Error("No playable HTTP or HTTPS channels were found in this M3U playlist.");
-    return { channels: channels.map((channel) => ({ ...channel, userAgent })), warnings: [] };
+    return {
+      channels: channels.map((channel) => ({ ...channel, userAgent })),
+      warnings: warning ? [warning] : [],
+    };
   }
   if (profile.type === "xtream") {
     const baseUrl = normalizePortalUrl(profile.server);
@@ -2165,19 +2834,11 @@ async function loadProfileChannels(profile) {
     try {
       const login = await requestPortalApi(baseUrl, profile.username, profile.password, "", controller.signal, userAgent);
       if (Number(login?.user_info?.auth) !== 1) throw new Error("The saved Xtream credentials were not accepted.");
-      const [categories, streams] = await Promise.all([
-        requestPortalApi(baseUrl, profile.username, profile.password, "get_live_categories", controller.signal, userAgent),
-        requestPortalApi(baseUrl, profile.username, profile.password, "get_live_streams", controller.signal, userAgent),
-      ]);
-      if (!Array.isArray(categories) || !Array.isArray(streams)) throw new Error("The Xtream source returned invalid live TV data.");
-      const movies = await loadXtreamMovieChannels(baseUrl, profile.username, profile.password, controller.signal, userAgent);
-      return {
-        channels: [
-          ...makePortalChannels(streams, categories, baseUrl, profile.username, profile.password, userAgent),
-          ...movies.channels,
-        ],
-        warnings: movies.warning ? [movies.warning] : [],
-      };
+      const result = await loadXtreamPortalChannels(baseUrl, profile.username, profile.password, controller.signal, userAgent);
+      if (!result.channels.length) {
+        throw new Error(result.warnings.join(" ") || "The Xtream source returned no channels.");
+      }
+      return result;
     } finally {
       clearTimeout(timeout);
     }
@@ -2285,8 +2946,10 @@ async function loadPlaylistView(view, quiet = false) {
         const result = await loadProfileChannels(profile);
         loaded.push(...scopeChannelsToProfile(profile, result.channels));
         warnings.push(...result.warnings.map((warning) => `${profile.label || getProfileLabel(profile)}: ${warning}`));
+        result.warnings.forEach((warning) => console.warn(`[Zion Streams] ${warning}`));
       } catch (error) {
         errors.push(`${profile.label || getProfileLabel(profile)}: ${error.message}`);
+        console.warn(`[Zion Streams] Playlist source failed; continuing with the remaining sources (${error.message}).`);
       }
     }
     if (!loaded.length) throw new Error(errors.join(" · ") || "No channels were returned by the enabled sources.");
@@ -2340,15 +3003,10 @@ async function connectPortal(form, { quiet = false } = {}) {
       throw new Error("The portal did not accept these credentials. Check the server, username, and password.");
     }
 
-    const [categories, streams] = await Promise.all([
-      requestPortalApi(baseUrl, username, password, "get_live_categories", controller.signal, requestUserAgent),
-      requestPortalApi(baseUrl, username, password, "get_live_streams", controller.signal, requestUserAgent),
-    ]);
-    if (!Array.isArray(categories) || !Array.isArray(streams)) {
-      throw new Error("The portal response is missing live TV data. Confirm live TV access with your provider.");
+    const portalData = await loadXtreamPortalChannels(baseUrl, username, password, controller.signal, requestUserAgent);
+    if (!portalData.channels.length) {
+      throw new Error(portalData.warnings.join(" ") || "The portal returned no playable channels.");
     }
-
-    const movies = await loadXtreamMovieChannels(baseUrl, username, password, controller.signal, requestUserAgent);
     const profile = {
       type: "xtream",
       server: baseUrl.href,
@@ -2359,8 +3017,8 @@ async function connectPortal(form, { quiet = false } = {}) {
       epgUrl: String(formData.get("epgUrl") || "").trim().slice(0, 2048),
       expiresAt: String(login?.user_info?.exp_date || ""),
     };
-    const liveChannels = makePortalChannels(streams, categories, baseUrl, username, password, requestUserAgent);
-    const channels = scopeChannelsToProfile(profile, [...liveChannels, ...movies.channels]);
+    const liveChannels = portalData.channels.filter((channel) => !channel.mediaType || channel.mediaType === "live");
+    const channels = scopeChannelsToProfile(profile, portalData.channels);
     stopSportVideos();
     resetLivePlayer();
     state.portalType = "xtream";
@@ -2382,9 +3040,10 @@ async function connectPortal(form, { quiet = false } = {}) {
     portalMessage.textContent = "";
     portalForm.reset();
     setView("live");
+    portalData.warnings.forEach((warning) => console.warn(`[Zion Streams] ${warning}`));
     if (!quiet) {
-      const note = movies.warning ? ` ${movies.warning}` : "";
-      showToast(`Portal connected. ${liveChannels.length} TV channels and ${movies.channels.length} movies loaded.${note}`);
+      const note = portalData.warnings.join(" ");
+      showToast(`Portal connected. ${liveChannels.length} TV channels, ${portalData.channels.filter((channel) => channel.mediaType === "movie").length} movies, and ${portalData.channels.filter((channel) => channel.mediaType === "series").length} TV shows loaded.${note ? ` ${note}` : ""}`);
     }
   } finally {
     clearTimeout(timeout);
@@ -2477,6 +3136,7 @@ function clearStalkerCookie() {
 function updatePlaylistSummary() {
   document.querySelector("#playlist-name").textContent = state.playlistName;
   document.querySelector("#playlist-count").textContent = `${state.channels.length} channels`;
+  renderChannelManager();
 }
 
 function validatePlaylistUrl(value) {
@@ -2742,6 +3402,7 @@ async function refreshEpg(background = false) {
         });
       } catch (error) {
         errors.push(`${getEpgFeedLabel(feed)}: ${error.message}`);
+        console.warn(`[Zion Streams] XMLTV feed failed; continuing with the remaining feeds (${error.message}).`);
       }
     }
 
@@ -2860,7 +3521,9 @@ async function connectM3uUrl(form, { quiet = false } = {}) {
   const requestUserAgent = userAgent || state.settings.userAgent;
   const text = await fetchPlaylistUrl(url, requestUserAgent);
   if (!text.trimStart().startsWith("#EXTM3U")) throw new Error("That URL did not return a valid M3U playlist.");
-  const channels = parseM3U(text);
+  const parsed = parseM3U(text);
+  const channels = parsed.channels;
+  const warning = reportSkippedM3uEntries(parsed.skippedEntries);
   if (channels.length === 0) throw new Error("No playable HTTP or HTTPS channels were found in that playlist.");
 
   stopSportVideos();
@@ -2893,7 +3556,7 @@ async function connectM3uUrl(form, { quiet = false } = {}) {
   state.filter = "All";
   document.querySelectorAll(".filter-chip").forEach((button) => button.classList.toggle("selected", button.dataset.filter === "All"));
   setView("live");
-  if (!quiet) showToast(`Playlist connected. ${channels.length} channels loaded.`);
+  if (!quiet) showToast(`Playlist connected. ${channels.length} channels loaded.${warning ? ` ${warning}` : ""}`);
 }
 
 function stopSportVideos() {
@@ -2919,7 +3582,8 @@ async function importPlaylist(file) {
     return;
   }
   const parsed = parseM3U(text);
-  if (parsed.length === 0) {
+  const warning = reportSkippedM3uEntries(parsed.skippedEntries);
+  if (parsed.channels.length === 0) {
     showToast("No playable HTTP or HTTPS channels were found in that playlist.");
     return;
   }
@@ -2947,11 +3611,11 @@ async function importPlaylist(file) {
     label: file.name.replace(/\.(m3u8?|txt)$/i, "").trim() || "My Playlist",
     enabled: true,
     userAgent: "",
-    channels: parsed,
+    channels: parsed.channels,
   };
   const saved = persistManagedProfiles([...state.savedProfiles, profile]);
   state.sourceProfile = profile;
-  state.channels = scopeChannelsToProfile(profile, parsed);
+  state.channels = scopeChannelsToProfile(profile, parsed.channels);
   state.portalType = null;
   state.epgSchedule = new Map();
   state.playlistName = profile.label;
@@ -2966,7 +3630,7 @@ async function importPlaylist(file) {
   state.filter = "All";
   document.querySelectorAll(".filter-chip").forEach((button) => button.classList.toggle("selected", button.dataset.filter === "All"));
   setView("live");
-  showToast(`Imported ${parsed.length} channels from ${state.playlistName}.`);
+  showToast(`Imported ${parsed.channels.length} channels from ${state.playlistName}.${warning ? ` ${warning}` : ""}`);
 }
 
 const fileInput = document.querySelector("#playlist-file");
@@ -3160,6 +3824,12 @@ async function restoreActiveProfile() {
 function resumeLastChannel() {
   if (!state.settings.autoPlayLastChannel || !state.lastChannelId) return;
   const channel = state.channels.find((item) => item.id === state.lastChannelId);
+  if (channel?.mediaType === "series") {
+    setContentMode("series");
+    setView("live");
+    void openSeriesDetails(channel);
+    return;
+  }
   if (!channel?.url) {
     showToast("Your last channel isn't available in the reconnected playlist.");
     return;
@@ -3456,31 +4126,9 @@ document.querySelectorAll(".filter-chip").forEach((button) => {
     document.querySelectorAll(".filter-chip").forEach((chip) => chip.classList.toggle("selected", chip === button));
     renderChannels();
   });
-  document.querySelectorAll("[data-content-mode]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const mode = button.dataset.contentMode;
-      if (mode === "movie" && state.remoteConfig.features.movies === false) return;
-      if (!["live", "movie"].includes(mode) || mode === state.contentMode) return;
-      state.contentMode = mode;
-      try {
-        localStorage.setItem("zion-content-mode", mode);
-      } catch (error) {
-        showToast(`Couldn't save the selected content view: ${error.message}`);
-      }
-      pageTitle.textContent = mode === "movie" ? "Movies" : "Live TV";
-      state.filter = "All";
-      document.querySelectorAll("[data-content-mode]").forEach((item) => {
-        const selected = item.dataset.contentMode === mode;
-        item.classList.toggle("selected", selected);
-        item.setAttribute("aria-pressed", String(selected));
-      });
-      document.querySelectorAll(".filter-chip").forEach((chip) => chip.classList.toggle("selected", chip.dataset.filter === "All"));
-      const currentChannel = state.channels.find((channel) => channel.id === state.currentChannelId);
-      if (currentChannel && (currentChannel.mediaType || "live") !== mode) resetLivePlayer();
-      renderChannels();
-      updateSportsChannels();
-    });
-  });
+});
+document.querySelectorAll("[data-content-mode]").forEach((button) => {
+  button.addEventListener("click", () => setContentMode(button.dataset.contentMode));
 });
 document.querySelectorAll(".category-card").forEach((button) => {
   button.addEventListener("click", () => {
@@ -3647,6 +4295,44 @@ document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const activeElement = document.activeElement;
   const isEditing = activeElement.matches("input, textarea, select, [contenteditable='true']");
+  const isTVRemoteKey = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " "].includes(event.key);
+  if (isTVRemoteKey) document.body.classList.add("tv-navigation");
+  if (document.fullscreenElement === livePlayerLayout && isTVRemoteKey) showTVPlaybackChrome();
+
+  if (document.fullscreenElement === livePlayerLayout && livePlayerLayout.classList.contains("tv-nav-open")) {
+    clearTimeout(state.tvNavTimer);
+    state.tvNavTimer = setTimeout(() => closeTVNavigation(), 12000);
+    if (event.key === "Escape" || event.key === "Backspace") {
+      event.preventDefault();
+      closeTVNavigation();
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      closeTVNavigation();
+      return;
+    }
+  }
+  if (document.fullscreenElement === livePlayerLayout && !isEditing && event.key === "ArrowLeft"
+      && !epgPanel.contains(activeElement) && !sportsHubPanel.contains(activeElement)) {
+    event.preventDefault();
+    openTVNavigation();
+    return;
+  }
+  if (document.fullscreenElement === livePlayerLayout && !isEditing && event.key === "ArrowDown"
+      && (activeElement === document.body || activeElement === mainVideo || activeElement === livePlayerLayout)) {
+    event.preventDefault();
+    showTVPlaybackChrome();
+    document.querySelector("#toggle-play").focus();
+    return;
+  }
+  if (document.fullscreenElement === livePlayerLayout && (event.key === "Enter" || event.key === " ")) {
+    if (activeElement === mainVideo || activeElement === livePlayerLayout) {
+      event.preventDefault();
+      document.querySelector("#toggle-play").click();
+      return;
+    }
+  }
   let channelDirection = 0;
   if (event.key === "ChannelUp" || event.keyCode === 427 || event.keyCode === 166
       || event.key === "PageDown" || event.key === "MediaTrackNext") {
@@ -3699,6 +4385,7 @@ document.addEventListener("keydown", (event) => {
     const channelZapByArrows = ["ArrowUp", "ArrowDown"].includes(event.key)
       && (state.view === "live" || state.inlinePipOpen)
       && !isEditing
+      && !activeElement.closest(".transport-bar, .stage-topline, .player-nav-rail")
       && !sportsHubPanel.contains(activeElement)
       && !epgPanel.contains(activeElement)
       && (document.fullscreenElement === livePlayerLayout || epgPanel.hidden);
@@ -3712,6 +4399,16 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
 });
 
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement === livePlayerLayout) return;
+  clearTimeout(state.tvChromeTimer);
+  state.tvChromeTimer = null;
+  clearTimeout(state.tvNavTimer);
+  state.tvNavTimer = null;
+  livePlayerLayout.classList.remove("tv-nav-open", "tv-chrome-hidden");
+  document.querySelector("#player-nav-rail").hidden = true;
+});
+
 const date = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 document.querySelector("#guide-date").textContent = date.format(new Date());
 document.querySelector("#app-version").textContent = APP_VERSION;
@@ -3722,6 +4419,7 @@ document.querySelector("#portal-connected").hidden = true;
 stalkerForm.hidden = true;
 refreshSavedProfiles();
 setMultiviewLayout(getPreferredLayout());
+renderChannelManager();
 document.querySelectorAll("[data-content-mode]").forEach((button) => {
   const selected = button.dataset.contentMode === state.contentMode;
   button.classList.toggle("selected", selected);

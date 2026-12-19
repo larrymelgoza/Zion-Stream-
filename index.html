@@ -125,6 +125,8 @@
             <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="mlb">MLB</button>
             <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="nhl">NHL</button>
             <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="ufc">UFC</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="college-football">CFB</button>
+            <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="soccer">SOCCER</button>
             <button type="button" class="sports-league-tab" role="tab" aria-selected="false" data-sports-league="boxing">BOXING</button>
           </div>
           <div class="sports-hub-events" id="sports-hub-events" role="tabpanel" aria-live="polite" tabindex="0"></div>
@@ -136,9 +138,21 @@
         <section class="live-page" id="live-view">
           <div class="live-player-layout" id="live-player-layout">
             <section class="live-stage" id="live-stage" aria-label="Live video player">
-              <video id="main-video" class="live-video is-active" playsinline preload="auto"></video>
+              <video id="main-video" class="live-video is-active" playsinline preload="auto" tabindex="0" aria-label="Live TV playback"></video>
               <video id="standby-video" class="live-video is-staging" playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
               <div class="stage-vignette" aria-hidden="true"></div>
+              <nav class="player-nav-rail" id="player-nav-rail" aria-label="Playback navigation" hidden>
+                <a class="brand player-nav-brand" href="#live-view" aria-label="Zion Streams live TV"><img class="brand-mark" src="logo.svg" alt="" /></a>
+                <button type="button" data-player-nav="live" title="Live TV"><span aria-hidden="true">◉</span><strong>Live TV</strong></button>
+                <button type="button" data-player-nav="continue" title="Continue watching"><span aria-hidden="true">▶</span><strong>Continue</strong></button>
+                <button type="button" data-player-nav="favorites" title="Favorites"><span aria-hidden="true">♡</span><strong>Favorites</strong></button>
+                <button type="button" data-player-nav="movies" title="Movies"><span aria-hidden="true">▣</span><strong>Movies</strong></button>
+                <button type="button" data-player-nav="series" title="TV Shows"><span aria-hidden="true">▤</span><strong>TV Shows</strong></button>
+                <button type="button" data-player-nav="sports-hub" title="Sports Hub"><span aria-hidden="true">★</span><strong>Sports Hub</strong></button>
+                <button type="button" data-player-nav="multiview" title="Multi-view"><span aria-hidden="true">▦</span><strong>Multi-view</strong></button>
+                <button type="button" data-player-nav="playlists" title="Playlists"><span aria-hidden="true">☷</span><strong>Playlists</strong></button>
+                <button type="button" data-player-nav="settings" title="Settings"><span aria-hidden="true">⚙</span><strong>Settings</strong></button>
+              </nav>
               <div class="stage-topline">
                 <div class="now-playing">
                   <span class="live-indicator"><i></i> <span id="playback-type-label">LIVE</span></span>
@@ -196,6 +210,10 @@
                   <div class="transport-status" id="transport-channel-title">Zion Streams · Live TV</div>
                 </div>
                 <div class="transport-tools">
+                  <button class="transport-button" id="playback-speed" type="button" aria-label="Playback speed 1 times">1×</button>
+                  <button class="transport-button" id="captions-button" type="button" aria-label="Captions unavailable" aria-pressed="false">CC</button>
+                  <button class="transport-button" id="player-favorite" type="button" aria-label="Add channel to favorites" aria-pressed="false">♡</button>
+                  <button class="transport-button" id="player-multiview" type="button" aria-label="Open multi-view">▦</button>
                   <button class="transport-button" id="mute-button" type="button" aria-label="Mute">◖</button>
                   <button class="transport-button pip-button" id="pip-button" type="button" aria-label="Picture in picture" aria-pressed="false">▣<span>PiP</span></button>
                   <button class="transport-button" id="player-fullscreen" type="button" aria-label="Enter full screen">⛶</button>
@@ -222,9 +240,10 @@
                   <option value="demo">Demo guide</option>
                 </select>
               </label>
-              <div class="content-mode-switch" role="group" aria-label="Choose TV or movies">
+              <div class="content-mode-switch" role="group" aria-label="Choose live TV, movies, or TV shows">
                 <button type="button" data-content-mode="live" aria-pressed="true">Live TV</button>
                 <button type="button" data-content-mode="movie" aria-pressed="false">Movies</button>
+                <button type="button" data-content-mode="series" aria-pressed="false">TV Shows</button>
               </div>
               <section class="program-guide" id="program-guide" aria-label="Program guide">
                 <div class="program-guide-heading"><span>TONIGHT · ON NOW &amp; NEXT</span><span id="guide-date"></span></div>
@@ -286,6 +305,17 @@
               </div>
               <div class="playlist-manager-list" id="playlist-manager-list"></div>
               <p class="playlist-manager-status" id="playlist-manager-status" role="status"></p>
+            </section>
+            <section class="channel-manager" aria-labelledby="channel-manager-title">
+              <div class="channel-manager-heading">
+                <div><h2 id="channel-manager-title">Channel &amp; group visibility</h2><p id="channel-manager-count">Load a playlist to manage its channels.</p></div>
+                <div class="channel-manager-actions">
+                  <button class="secondary-button" id="show-all-channels" type="button">Show all</button>
+                  <button class="secondary-button" id="hide-all-channels" type="button">Hide all</button>
+                </div>
+              </div>
+              <div class="channel-manager-list" id="channel-manager-list"></div>
+              <p class="playlist-manager-status" id="channel-manager-status" role="status"></p>
             </section>
             <div class="saved-profiles" id="saved-profiles" hidden>
               <label for="saved-profile-select">Saved sign-ins</label>
@@ -566,6 +596,18 @@
           <footer class="page-footer"><span>ZION <b>STREAMS</b></span><span>Made for the way you watch.</span></footer>
         </section>
       </main>
+      <dialog class="player-dialog series-dialog" id="series-dialog" aria-labelledby="series-dialog-title">
+        <header class="player-dialog-header">
+          <div><span class="eyebrow">SERIES GUIDE</span><h2 id="series-dialog-title">TV show</h2></div>
+          <button class="close-player" id="series-dialog-close" type="button" aria-label="Close TV show details">×</button>
+        </header>
+        <p class="series-dialog-description" id="series-dialog-description"></p>
+        <label class="series-season-picker" for="series-season-select">Season
+          <select id="series-season-select"></select>
+        </label>
+        <div class="series-episode-list" id="series-episode-list"></div>
+        <p class="series-dialog-status" id="series-dialog-status" role="status" aria-live="polite"></p>
+      </dialog>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
   </body>
