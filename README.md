@@ -10,7 +10,7 @@ From the project directory, run `python3 -m http.server 8000` and open `http://l
 
 ## Build for Android
 
-The Android app is wrapped with Capacitor. With Node.js 22+ and the Android SDK installed, run `npm ci`, then `npm run android:sync`, then `cd android && ./gradlew assembleDebug`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+The Android app is wrapped with Capacitor. With Node.js 24+ and the Android SDK installed, run `npm ci`, then `npm run android:sync`, then `cd android && ./gradlew assembleDebug`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 GitHub Actions builds this APK on pushes and pull requests targeting `main`, or when manually dispatched. Download the `zion-streams-debug-apk` artifact from the completed workflow run.
 
