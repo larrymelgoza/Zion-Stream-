@@ -1397,6 +1397,8 @@ function stopStream(video) {
     mpegtsPlayer.destroy();
     mpegtsInstances.delete(video);
   }
+  const streamState = streamStates.get(video);
+  if (streamState?.timeout) clearTimeout(streamState.timeout);
   streamStates.delete(video);
   video.onerror = null;
   video.onplaying = null;
@@ -1474,18 +1476,33 @@ function loadStream(video, url, status, userAgent = "", isLive = true) {
   const hlsLibrary = window.Hls;
   const streamState = { failed: false };
   streamStates.set(video, streamState);
+  streamState.timeout = setTimeout(() => {
+    if (streamStates.get(video) !== streamState || streamState.failed) return;
+    streamState.failed = true;
+    const message = "Stream did not start within 25 seconds. Check its URL or provider; this channel remains in your playlist.";
+    console.warn(`[Zion Streams] ${message}`);
+    status.textContent = message;
+    showToast(message);
+  }, 25000);
   video.onerror = () => {
     if (streamStates.get(video) === streamState && !streamState.failed) {
       streamState.failed = true;
+      clearTimeout(streamState.timeout);
       reportStreamFailure(status, url, useMpegTs ? "mpegts" : useHls ? "hls" : "auto");
     }
   };
   video.onplaying = () => {
-    if (streamStates.get(video) === streamState) status.textContent = "";
+    if (streamStates.get(video) === streamState) {
+      clearTimeout(streamState.timeout);
+      status.textContent = "";
+    }
   };
 
   const play = () => video.play().catch(() => {
-    if (streamStates.get(video) === streamState && !streamState.failed) status.textContent = "Press play to start this stream.";
+    if (streamStates.get(video) === streamState && !streamState.failed) {
+      clearTimeout(streamState.timeout);
+      status.textContent = "Press play to start this stream.";
+    }
   });
 
   if (useMpegTs) {
@@ -1514,6 +1531,7 @@ function loadStream(video, url, status, userAgent = "", isLive = true) {
       mpegtsPlayer.on(mpegtsLibrary.Events.ERROR, () => {
         if (streamStates.get(video) !== streamState || streamState.failed) return;
         streamState.failed = true;
+        clearTimeout(streamState.timeout);
         reportStreamFailure(status, url, "mpegts");
         mpegtsPlayer.destroy();
         mpegtsInstances.delete(video);
@@ -1521,11 +1539,15 @@ function loadStream(video, url, status, userAgent = "", isLive = true) {
       mpegtsPlayer.attachMediaElement(video);
       mpegtsPlayer.load();
       void mpegtsPlayer.play().catch(() => {
-        if (streamStates.get(video) === streamState && !streamState.failed) status.textContent = "Press play to start this stream.";
+        if (streamStates.get(video) === streamState && !streamState.failed) {
+          clearTimeout(streamState.timeout);
+          status.textContent = "Press play to start this stream.";
+        }
       });
     }).catch((error) => {
       if (streamStates.get(video) !== streamState || streamState.failed) return;
       streamState.failed = true;
+      clearTimeout(streamState.timeout);
       status.textContent = `Could not start MPEG-TS playback: ${error.message}`;
       showToast(status.textContent);
     });
@@ -1556,6 +1578,7 @@ function loadStream(video, url, status, userAgent = "", isLive = true) {
     hls.on(hlsLibrary.Events.ERROR, (_event, data) => {
       if (!data.fatal || streamState.failed || streamStates.get(video) !== streamState) return;
       streamState.failed = true;
+      clearTimeout(streamState.timeout);
       reportStreamFailure(status, url);
       hls.destroy();
       hlsInstances.delete(video);
